@@ -18,6 +18,22 @@ async function labelGeometry(strip: Locator) {
     return {
       height: rect(element).height,
       status: rect(status),
+      summaries: Array.from(element.querySelectorAll<HTMLElement>('[data-node-ping-summary]'), (summary) => {
+        const icon = summary.querySelector('svg')!
+        const shape = icon.querySelector('path, rect')!
+        const value = summary.querySelector('strong')!
+        return {
+          metric: summary.dataset.nodePingSummary,
+          label: summary.querySelector('.sr-only')?.textContent,
+          glyph: icon.outerHTML,
+          hidden: icon.getAttribute('aria-hidden'),
+          nativeTip: Boolean(summary.querySelector('title, [title]')),
+          color: shape.matches('path') ? getComputedStyle(shape).stroke : getComputedStyle(shape).fill,
+          icon: rect(icon),
+          value: rect(value),
+          fits: summary.scrollWidth <= summary.clientWidth + 1,
+        }
+      }),
       labels: Array.from(element.querySelectorAll<HTMLElement>('.node-card-ping-trend-label'), (label) => {
         const icon = label.querySelector('svg')!
         const row = label.parentElement!
@@ -28,6 +44,7 @@ async function labelGeometry(strip: Locator) {
         const hidden = label.querySelector<HTMLElement>('.sr-only')!
         return {
           metric: label.dataset.nodePingHeader,
+          glyph: icon.outerHTML,
           text: hidden.textContent?.trim(),
           hiddenSize: rect(hidden),
           label: rect(label),
@@ -56,6 +73,20 @@ function checkGeometry(value: Awaited<ReturnType<typeof labelGeometry>>, size = 
   expect(value.status.height).toBe(6)
   expect(value.height).toBe(size === 'mini' ? 40 : size === 'compact' ? 52 : 58)
   expect(value.labels.map(l => l.metric)).toEqual(['latency', 'loss'])
+  expect(value.summaries.map(s => s.metric)).toEqual(['latency', 'loss'])
+  expect(value.summaries.map(s => s.label)).toEqual(['延迟', '丢包'])
+  expect(value.summaries[1]!.icon.left - value.summaries[0]!.value.right).toBeGreaterThanOrEqual(8)
+  for (const [index, summary] of value.summaries.entries()) {
+    expect(summary.glyph).toBe(value.labels[index]!.glyph)
+    expect(summary.color).toBe(value.labels[index]!.color)
+    expect(summary.hidden).toBe('true')
+    expect(summary.nativeTip).toBe(false)
+    expect(summary.fits).toBe(true)
+    expect(summary.icon.width).toBe(12)
+    expect(summary.icon.height).toBe(12)
+    expect(summary.value.left - summary.icon.right).toBeCloseTo(3, 1)
+    expect(summary.icon.top + summary.icon.bottom).toBeCloseTo(summary.value.top + summary.value.bottom, 1)
+  }
   expect(value.labels.map(l => l.text)).toEqual(['延迟历史', '丢包历史'])
   expect(value.labels.map(l => l.shape)).toEqual(['M1.5 8h3l1.8-5 3.1 10 1.8-5h3.3', ['6', '12', '9']])
   expect(value.labels[0]!.rail.left).toBeCloseTo(value.labels[1]!.rail.left, 1)
@@ -124,6 +155,45 @@ test.describe('localized rail markers and protected footer', () => {
     })
   }
 
+  for (const [index, name] of ['PCCW', 'Neburst HK', 'Datawave HK', '广东测试 01 · 超长混合任务名称'.repeat(4)].entries()) {
+    test(`task name leading edge and summary at narrow width ${index}`, async ({ page }, info) => {
+      await page.setViewportSize({ width: 360, height: 840 })
+      await installKomariFixture(page, {
+        nodeCount: 1,
+        hideEarth: true,
+        dark: index % 2 === 0,
+        nodeCardPingDisplayConfigV3: config(index !== 1),
+        nodeCardPingFixture: { metric: 'valid', thirdSharedTask: true, task202Name: name, task202Latency: 1000, task202Loss: 25 },
+      })
+      await page.goto('/')
+      const strip = page.locator(stripSelector)
+      const button = strip.locator('.node-card-ping-task-name')
+      await expect(button).toHaveText(name)
+      await expect(strip.locator('[data-node-ping-summary="latency"] strong')).toHaveText('1000ms')
+      await expect(strip.locator('[data-node-ping-summary="loss"] strong')).toHaveText('25.0%')
+      await page.evaluate(() => document.fonts.ready)
+      const bounds = await button.evaluate((element) => {
+        const text = document.createRange()
+        text.selectNodeContents(element)
+        const box = element.getBoundingClientRect()
+        const dot = element.closest('.node-card-ping-task-header')!.querySelector('.node-card-ping-status-dot')!
+        return {
+          start: text.getBoundingClientRect().left - box.left,
+          gap: box.left - dot.getBoundingClientRect().right,
+          clipped: element.scrollWidth > element.clientWidth,
+          overflow: getComputedStyle(element).textOverflow,
+        }
+      })
+      expect(bounds.start).toBeGreaterThanOrEqual(1.5)
+      expect(bounds.gap).toBeGreaterThan(0)
+      expect(bounds.clipped).toBe(index === 3)
+      expect(bounds.overflow).toBe('ellipsis')
+      await info.attach('leading-edge', { body: await strip.screenshot(), contentType: 'image/png' })
+      await strip.getByRole('button', { name: '查看该 Ping 任务详情' }).focus()
+      await expect(page.locator('[data-slot="data-tooltip-content"]').last()).toContainText(name)
+    })
+  }
+
   test('metric colors stay independent across pending, loss, unreachable, missing and errors', async ({ page }) => {
     const fixture = await installKomariFixture(page, { hideEarth: true, nodeCount: 1, dark: true, fakeTimers: true, nodeCardPingDisplayConfigV3: config(false), nodeCardPingFixture: { metric: 'valid', legacy: 'valid', task202Latency: 9, task202Loss: 0 } })
     const resume = fixture.pausePingResponses()
@@ -161,13 +231,14 @@ test.describe('localized rail markers and protected footer', () => {
       fixture.setThemeSetting('themeMode', mode)
       await page.reload()
       // The summary retains the theme's secondary color; icon kinds do not inherit it.
-      const summary = page.locator(stripSelector).locator('[data-node-ping-summary="latency"] > span')
+      const summary = page.locator(stripSelector).locator('[data-node-ping-summary="latency"] > strong')
       await summary.evaluate((e) => {
         const parent = e.parentElement!
         parent.style.setProperty('--glass-light-muted-text', 'rgb(94, 123, 145)')
         parent.style.setProperty('--glass-dark-muted-text', 'rgb(94, 123, 145)')
       })
       await expect(summary).toHaveCSS('color', 'rgb(94, 123, 145)')
+      checkGeometry(await labelGeometry(page.locator(stripSelector)))
       const dark = await page.locator('html').evaluate(e => e.classList.contains('dark'))
       await expect(label.locator('path')).toHaveCSS('stroke', dark ? 'rgb(56, 189, 248)' : 'rgb(3, 105, 161)')
       await expect(page.locator(stripSelector).locator('[data-node-ping-header="loss"] rect').first()).toHaveCSS('fill', dark ? 'rgb(192, 132, 252)' : 'rgb(126, 34, 206)')
@@ -209,7 +280,7 @@ test.describe('localized rail markers and protected footer', () => {
   })
 
   test('manifest identity and build provenance contracts stay explicit', () => {
-    expect(manifest.version).toBe('3.0.2')
+    expect(manifest.version).toBe('3.0.3')
     expect(manifest.version).toBe(JSON.parse(readFileSync('package.json', 'utf8')).version)
     expect(manifest.description).toBe(description)
     expect(manifest.short).toBe('glassmorphism-plus')

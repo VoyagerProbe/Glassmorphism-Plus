@@ -161,23 +161,21 @@ v2.8.3 安装包原样附带既有 LICENSE，并校验内容一致性；已发�
 
 ## 🛠️ 本地开发
 
-下列为开发工具与第二阶段验证命令，不是生成试装包前的必跑命令；完整验证只在具体候选获批后执行。
+以下是开发与验证工具，不是试装前的必跑清单。第一阶段仅离线编译、核对安装包和完整隐私。具体候选试装获批后，按 [CODEX.md §11](CODEX.md#11-two-stage-candidate-validation-and-publication-policy) 选择受影响范围。
 
 ```bash
 bun install --frozen-lockfile
 bun run dev
-bun run type-check
 bun run lint
 bun run build
-bun run test:visual
-bun run release:prepare
 ```
 
-- `bun run lint` 会使用 ESLint `--fix`，执行后应检查 diff。
-- `bun run test:visual`／`bun run test:webkit` 会先做不产出 installer 的测试构建，再运行 Playwright；除非有明确视觉变更，不要更新基准快照。
+- `bun run lint` 为只读检查；需要主动修复时另用 `lint:fix` 并检查 diff。
+- `bun run test:visual`／`bun run test:webkit` 使用同一份已核对的 dist，不再自动编译。按需指定测试文件或 `--grep`，不得盲目更新基准。
+- [Code Quality](.github/workflows/quality.yml) 按整次变更选择检查，手动可选专项或 `full`。纯说明文档保留隐私和内容核对；安装预览图不是纯文档。发布后仅核验发布结果、获批原包和说明，不重复构建。
 - `bun run build` 包含类型检查和生产编译；`bun run build-only` 是单独的 Vite 编译。客户包须在隔离的版本目录生成，不得覆盖已试装的包。
 - 首次运行浏览器测试可能需要 `bunx playwright install chromium`。
-- `bun run release:prepare` 会验证 `bun run build` 已生成的客户安装 ZIP，并建立过滤后的本地 release snapshot；两者都不得加入 Git。正式发布默认将这一个已验证 ZIP 上传为唯一自定义 Release asset，随后从 Release 回下载并复核 SHA-256、结构与 manifest。
+- 正式发布阶段的 `bun run release:prepare` 验证现有安装包并建立过滤后的本地快照，两者均不加入 Git。只上传用户试装批准的原 ZIP，随后回下载复核大小、SHA-256、结构、manifest 与隐私。
 
 源码边界与 AI 开发规则见 [AGENTS.md](AGENTS.md)；前端目录规则见 [src/AGENTS.md](src/AGENTS.md)。
 

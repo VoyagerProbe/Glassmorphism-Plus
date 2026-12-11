@@ -1,0 +1,31 @@
+name: Use verified build
+description: Restore the current run's single installer and its exact production dist
+inputs:
+  sha:
+    description: Digest from lint-and-build
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.3.14
+    - uses: actions/download-artifact@v6
+      with:
+        name: verified-build
+        path: ${{ runner.temp }}/verified
+    - shell: bash
+      env:
+        EXPECTED: ${{ inputs.sha }}
+      run: |
+        set -euo pipefail
+        version=$(jq -er '.version' komari-theme.json)
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+        zip="$RUNNER_TEMP/verified/Glassmorphism-Plus-release-$version.zip"
+        printf '%s  %s\n' "$EXPECTED" "$zip" | sha256sum --check --strict
+        test ! -e dist
+        unzip -q "$zip" 'dist/*'
+        test -s dist/index.html
+        echo "PLUS_INSTALLER=$zip" >> "$GITHUB_ENV"
+        bun install --frozen-lockfile
+        git diff --exit-code -- bun.lock

@@ -2,9 +2,8 @@ import process from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * WebKit is a release gate, not a Chromium-snapshot substitute. Both native
- * Playwright device contexts run the complete functional suite, while their
- * visual baselines remain isolated by project name.
+ * Use the affected WebKit projects/specs per CODEX.md §11. Both contexts remain
+ * available for full audits, with separate visual baselines per project.
  */
 export default defineConfig({
   testDir: './tests/visual',

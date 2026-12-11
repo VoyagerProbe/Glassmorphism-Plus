@@ -215,8 +215,12 @@ function barTooltip(point: NodeCardPingHistoryPoint): string {
         </button>
         <span v-if="statusText" class="node-card-ping-status-text text-[9px]" :class="status === 'error' ? 'text-destructive' : 'text-muted-foreground'">{{ statusText }}</span>
       </span>
-      <span class="node-card-ping-summary tabular-nums text-muted-foreground" :class="currentUnreachable && 'node-card-ping-summary-outage'" data-node-ping-summary="latency"><span>延迟</span><strong>{{ latencyText }}</strong></span>
-      <span class="node-card-ping-summary tabular-nums text-muted-foreground" :class="currentUnreachable && 'node-card-ping-summary-outage'" data-node-ping-summary="loss"><span>丢包</span><strong>{{ lossText }}</strong></span>
+      <span class="node-card-ping-summary tabular-nums text-muted-foreground" :class="currentUnreachable && 'node-card-ping-summary-outage'" data-node-ping-summary="latency">
+        <PingMetricMarker metric="latency" summary /><strong>{{ latencyText }}</strong>
+      </span>
+      <span class="node-card-ping-summary tabular-nums text-muted-foreground" :class="currentUnreachable && 'node-card-ping-summary-outage'" data-node-ping-summary="loss">
+        <PingMetricMarker metric="loss" summary /><strong>{{ lossText }}</strong>
+      </span>
       <DataTooltip as="span" placement="top" open-on-click content-class="node-card-ping-task-tooltip" class="node-card-ping-info-tooltip">
         <button
           type="button"

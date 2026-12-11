@@ -47,7 +47,6 @@ scripts as the authority. The validation and release commands below apply only a
 
 ```bash
 bun run dev
-bun run type-check
 bun run lint
 bun run build
 bun run test:visual
@@ -55,11 +54,13 @@ bun run release:prepare
 bun run preview
 ```
 
-The repository has a deterministic Playwright visual/behavior regression suite
-under tests/visual/; bun run test:visual runs it after build-only.
+Use CODEX.md §11 Levels 0–4, not the list above as a checklist. Offline Stage 1
+is packaging and privacy only. After approval, build includes type-check;
+test:visual and test:webkit use existing matching dist. Run only relevant cases,
+once locally or in CI. No repeat product suite on documentation or release closeout.
 
 Do not invent bun test or Vitest commands unless a real framework is introduced.
-bun run lint uses --fix, so inspect its resulting diff. Do not run state-mutating
+Lint is read-only; lint:fix is an explicit edit. Do not run state-mutating
 release commands such as bun run publish or release preparation without explicit
 version/release authorization.
 

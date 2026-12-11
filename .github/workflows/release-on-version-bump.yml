@@ -14,6 +14,11 @@ on:
         required: true
         type: string
 
+      approved_zip_size:
+        description: Byte count recorded for the user-approved original
+        required: true
+        type: string
+
 permissions:
   contents: read
 
@@ -41,23 +46,18 @@ jobs:
           git merge-base --is-ancestor "$FINAL_SHA" "$GITHUB_SHA"
           git switch --detach "$FINAL_SHA"
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - run: bun install --frozen-lockfile
-      - name: Build verified source (runner output is never published)
-        run: bun run build
+      - name: Review source without rebuilding
+        run: python3 scripts/audit-release.py
 
       - name: Verify stable Latest metadata and original customer bytes
         env:
           GH_TOKEN: ${{ github.token }}
+          ZIP_SIZE: ${{ inputs.approved_zip_size }}
           ZIP_SHA: ${{ inputs.approved_zip_sha256 }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./komari-theme.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$ZIP_SIZE" =~ ^[1-9][0-9]*$ ]]
           tag="v$version"
           asset="Glassmorphism-Plus-release-$version.zip"
           test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)"
@@ -71,10 +71,7 @@ jobs:
           cd "$dest"
           printf '%s  %s\n' "$ZIP_SHA" "$asset" | sha256sum --check --strict
           test "$(stat -c %s "$asset")" = "$(jq -r '.assets[0].size' "$RUNNER_TEMP/release-meta.json")"
-          unzip -tq "$asset"
-          for item in komari-theme.json LICENSE; do
-            unzip -p "$asset" "$item" | cmp - "$GITHUB_WORKSPACE/$item"
-          done
-          unzip -p "$asset" preview.png | cmp - "$GITHUB_WORKSPACE/docs/preview.png"
-          unzip -p "$asset" dist/index.html > "$dest/index.html"
-          grep -Fq '<script' "$dest/index.html"
+          test "$(stat -c %s "$asset")" = "$ZIP_SIZE"
+          jq -er '.body | select(length > 0)' "$RUNNER_TEMP/release-meta.json" > "$dest/notes.md"
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/audit-release.py --zip "$dest/$asset" --size "$ZIP_SIZE" --sha "$ZIP_SHA" --notes "$dest/notes.md" --extract "$dest/extracted"

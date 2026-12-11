@@ -2,45 +2,410 @@ name: Code Quality
 
 on:
   pull_request:
+  merge_group:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Validation scope (no publication)
+        type: choice
+        options: [full, quality, cards, worker, komari, palette, axis, tooltip]
+        default: full
+      previous_installer_url:
+        description: Optional previous installer for full or komari
+        type: string
+        required: false
+      previous_installer_sha256:
+        description: Required SHA-256 if comparing installers
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: code-quality-${{ github.ref }}
-  cancel-in-progress: true
+  group: validation-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      config: ${{ steps.plan.outputs.config }}
+      worker: ${{ steps.plan.outputs.worker }}
+      komari: ${{ steps.plan.outputs.komari }}
+      palette: ${{ steps.plan.outputs.palette }}
+      axis: ${{ steps.plan.outputs.axis }}
+      tooltip: ${{ steps.plan.outputs.tooltip }}
+      full: ${{ steps.plan.outputs.full }}
+      grep: ${{ steps.plan.outputs.grep }}
+      sha: ${{ steps.package.outputs.sha }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Audit source on every change, including documentation
+        run: python3 scripts/audit-release.py
+      - name: Classify the entire change
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          MODE: ${{ inputs.scope || 'auto' }}
+        run: node scripts/validation-scope.mjs
+      - name: Check workflow syntax and routing
+        if: steps.plan.outputs.config == 'true'
+        run: |
+          ruby -ryaml -e 'ARGV.each { |path| YAML.safe_load_file(path) }' .github/workflows/*.yml .github/actions/*/action.yml
+          node --test tests/ci/*.test.mjs
+      - uses: oven-sh/setup-bun@v2
+        if: steps.plan.outputs.build == 'true'
         with:
           bun-version: 1.3.14
-
-      - name: Install dependencies
+      - name: Locked dependencies and read-only lint
+        if: steps.plan.outputs.build == 'true'
         run: |
           git ls-files --error-unmatch bun.lock
           bun install --frozen-lockfile
-          git diff --exit-code -- bun.lock
-
-      - name: Lint
-        run: bun run lint
-
-      - name: Verify lint made no changes
-        run: git diff --exit-code
-
-      - name: Build
+          bun run lint
+          git diff --exit-code
+      - name: Type-check and build once
+        if: steps.plan.outputs.build == 'true'
         run: bun run build
+      - name: Verify licenses and audit the real archive
+        id: package
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          bun scripts/test-installer-license.ts --built
+          version=$(jq -er '.version' komari-theme.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          zip="$(realpath "../$version/Glassmorphism-Plus-release-$version.zip")"
+          python3 scripts/audit-release.py --zip "$zip" --built
+          echo "path=$zip" >> "$GITHUB_OUTPUT"
+          echo "sha=$(sha256sum "$zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: steps.plan.outputs.build == 'true'
+        with:
+          name: verified-build
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Verify installer license
-        run: bun scripts/test-installer-license.ts --built
+  screenshots:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.grep != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - run: bunx playwright install --with-deps chromium
+      - name: Run selected Chromium cases once
+        env:
+          FILTER: ${{ needs.lint-and-build.outputs.grep }}
+        run: node node_modules/@playwright/test/cli.js test --retries=0 --grep "$FILTER"
+      - name: Upload visual differences
+        # Also retain the machine-readable full-suite result on success.
+        # Hard job cancellation can still prevent this step from running.
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: visual-regression-diffs
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux-original-worker:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - name: Browser engines for compatibility checks
+        run: bunx playwright install --with-deps chromium webkit
+      - name: Compatibility lifecycle and safety contracts
+        run: node --test tests/service-worker/worker.test.mjs
+      - name: Real fix1 installed release upgrade and metadata
+        env:
+          KOMARI_SW_LAB_ROOT: ${{ runner.temp }}/plus-sw-lab
+          KOMARI_SW_FIXTURES: ${{ runner.temp }}/plus-sw-inputs
+        run: node tests/service-worker/release-upgrade.mjs
+      - name: Official fix1 route and old-profile evidence
+        env:
+          KOMARI_SW_LAB_ROOT: ${{ runner.temp }}/plus-sw-lab
+          KOMARI_SW_FIXTURES: ${{ runner.temp }}/plus-sw-inputs
+        run: node tests/service-worker/migration.mjs
+      - name: WebKit natural worker migration and current UI
+        env:
+          KOMARI_SW_LAB_ROOT: ${{ runner.temp }}/plus-sw-lab
+          KOMARI_SW_FIXTURES: ${{ runner.temp }}/plus-sw-inputs
+        run: node tests/service-worker/webkit.mjs
+      - name: Sanitized migration result only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: service-worker-migration-evidence
+          path: |
+            ${{ runner.temp }}/plus-sw-lab/*/migration.json
+            ${{ runner.temp }}/plus-sw-lab/*/webkit-compat.json
+            ${{ runner.temp }}/plus-sw-lab/*/release-upgrade.json
+          if-no-files-found: error
+          retention-days: 14
+
+  official-linux:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.komari == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - run: bunx playwright install --with-deps chromium
+      - name: Official release matrix on the same ZIP
+        env:
+          KOMARI_SW_LAB_ROOT: ${{ runner.temp }}/plus-komari-lab
+          KOMARI_SW_FIXTURES: ${{ runner.temp }}/plus-komari-inputs
+          PLUS_COMPAT_REPORT: ${{ runner.temp }}/komari-compatibility.json
+        run: node tests/compatibility/komari-releases.mjs
+      - name: Same-version candidate upgrade on official 1.6.0
+        if: github.event_name == 'workflow_dispatch' && inputs.previous_installer_url != ''
+        env:
+          KOMARI_SW_LAB_ROOT: ${{ runner.temp }}/plus-revision-lab
+          KOMARI_SW_FIXTURES: ${{ runner.temp }}/plus-komari-inputs
+          KOMARI_COMPAT_VERSIONS: 1.6.0
+          PLUS_PREVIOUS_URL: ${{ inputs.previous_installer_url }}
+          PLUS_PREVIOUS_SHA: ${{ inputs.previous_installer_sha256 }}
+          PLUS_COMPAT_REPORT: ${{ runner.temp }}/revision-compatibility.json
+        run: node tests/compatibility/komari-releases.mjs
+      - name: Retain sanitized evidence (installer is already in verified-build)
+        uses: actions/upload-artifact@v6
+        with:
+          name: komari-compatibility-results
+          path: |
+            ${{ runner.temp }}/komari-compatibility.json
+            ${{ runner.temp }}/revision-compatibility.json
+          if-no-files-found: error
+          retention-days: 14
+
+  webkit-tooltip:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.tooltip == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - run: bunx playwright install --with-deps webkit
+      - name: Verify WebKit mobile Tooltip lifecycle
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/webkit-tooltip-summary.json
+        # Native CDP drag is Chromium-only; WebKit exercises browser tap,
+        # cancellation classification, DOM scroll retention and modal cleanup.
+        run: >-
+          node node_modules/@playwright/test/cli.js test
+          --retries=0
+          --config playwright.webkit.config.ts --project webkit-iphone
+          --grep 'touch scrolling survives compatibility leave|gesture guards reject out-and-back|five modal cycles preserve dual chart|ten cycles preserve chart state|tap dismisses|mobile long-list numeric'
+          --reporter=line,json
+
+      - name: Verify Header Tooltips on WebKit desktop and touch
+        run: >-
+          node node_modules/@playwright/test/cli.js test tests/visual/header-tooltip.spec.ts
+          --retries=0
+          --config playwright.webkit.config.ts
+          --output=test-results/webkit-header
+
+      - name: Upload WebKit Tooltip results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: webkit-tooltip-results
+          path: test-results/
+          if-no-files-found: error
+          retention-days: 14
+
+  webkit-ping-axis:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.axis == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - run: bunx playwright install --with-deps webkit
+      - name: Verify Ping axes on WebKit mobile
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/webkit-ping-axis-summary.json
+        run: >-
+          node node_modules/@playwright/test/cli.js test tests/visual/ping-axis-layout.spec.ts
+          --config playwright.webkit.config.ts --project webkit-iphone
+          --retries=0 --reporter=line,json
+          --output=test-results/webkit-ping-axis
+
+      - name: Upload WebKit Ping axis results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: webkit-ping-axis-results
+          path: test-results/
+          if-no-files-found: error
+          retention-days: 14
+
+  palette-desktop:
+    name: webkit-palette-project (webkit-desktop)
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.palette == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - uses: ./.github/actions/palette-project
+        with:
+          project: webkit-desktop
+
+  palette-iphone:
+    name: webkit-palette-project (webkit-iphone)
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.palette == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - uses: ./.github/actions/palette-project
+        with:
+          project: webkit-iphone
+
+  webkit-palette:
+    needs: [lint-and-build, palette-desktop, palette-iphone]
+    if: ${{ always() && needs.lint-and-build.outputs.palette == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require both project jobs to pass
+        env:
+          DESKTOP: ${{ needs.palette-desktop.result }}
+          IPHONE: ${{ needs.palette-iphone.result }}
+        run: test "$DESKTOP/$IPHONE" = success/success
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: webkit-palette-lane-*
+          path: palette-reports
+      - name: Verify every discovered project/test pair ran once
+        run: node tests/ci/verify-palette-projects.mjs palette-reports
+      - uses: actions/upload-artifact@v6
+        with:
+          name: webkit-palette-results
+          path: palette-reports/
+          if-no-files-found: error
+          retention-days: 14
+
+  webkit-extended:
+    needs: lint-and-build
+    if: needs.lint-and-build.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [webkit-desktop, webkit-iphone]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/consume-build
+        with:
+          sha: ${{ needs.lint-and-build.outputs.sha }}
+      - run: bunx playwright install --with-deps webkit
+      - name: Full WebKit remainder (other lanes own the exclusions)
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          omit='palette-(colors|editor|material)\.spec|header-tooltip\.spec'
+          if [ "$PROJECT" = webkit-iphone ]; then
+            omit="$omit|ping-axis-layout\.spec|touch scrolling survives compatibility leave|gesture guards reject out-and-back|five modal cycles preserve dual chart|ten cycles preserve chart state|tap dismisses|mobile long-list numeric"
+          fi
+          bun run test:webkit --project "$PROJECT" --grep-invert "$omit"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: webkit-extended-${{ matrix.project }}
+          path: test-results/
+          retention-days: 14
+
+  validation-result:
+    if: ${{ always() }}
+    needs: [lint-and-build, screenshots, official-linux, linux-original-worker, webkit-tooltip, webkit-ping-axis, palette-desktop, palette-iphone, webkit-palette, webkit-extended]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Reject failure, cancellation or a missing required lane
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node <<'NODE'
+          const jobs = JSON.parse(process.env.RESULTS)
+          const { result, outputs } = jobs['lint-and-build']
+          if (result !== 'success' || !['true', 'false'].includes(outputs.build))
+            throw new Error('Scope, privacy or quality gate did not complete')
+          const scopes = {
+            'screenshots': 'grep',
+            'official-linux': 'komari',
+            'linux-original-worker': 'worker',
+            'webkit-tooltip': 'tooltip',
+            'webkit-ping-axis': 'axis',
+            'palette-desktop': 'palette',
+            'palette-iphone': 'palette',
+            'webkit-palette': 'palette',
+            'webkit-extended': 'full',
+          }
+          for (const [job, key] of Object.entries(scopes)) {
+            const run = key === 'grep' ? Boolean(outputs.grep) : outputs[key] === 'true'
+            const expected = run ? 'success' : 'skipped'
+            if (jobs[job].result !== expected)
+              throw new Error(job + ': expected ' + expected + ', saw ' + jobs[job].result)
+          }
+          NODE

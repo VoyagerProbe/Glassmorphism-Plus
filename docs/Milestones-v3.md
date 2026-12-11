@@ -35,7 +35,6 @@ This document records the acceptance scope for the post-foundation v3 milestones
 
 ## M6 — Docs, tests, and developer experience
 
-- Validate source changes with `bun run lint` and `bun run build` from the repository root.
-- There is currently no test suite; do not add or document `bun test` unless a real test runner is introduced.
+- Follow [CODEX.md §11](../CODEX.md#11-two-stage-candidate-validation-and-publication-policy). Stage 1 is offline packaging and privacy only. After approval, use scope-based quality checks and the relevant Playwright cases, without rebuilding per project.
 - Keep architecture docs aligned with the v3 chain: Component → Composable → Service → RequestManager / CacheService → API / RPC.
 - Document security limitations and public/private degradation behavior alongside new features.

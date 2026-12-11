@@ -26,7 +26,7 @@
 - 版本唯一来源：[komari-theme.json](komari-theme.json) 的 `version`。
 - 不要将 [package.json](package.json) 的顶层 `version` 作为 release source；若该 metadata 已存在，应与 manifest 同步。
 - 打包产物：`<source-parent>/<version>/Glassmorphism-Plus-release-<version>.zip`。
-- zip 内固定包含：`komari-theme.json`、`preview.png`、`dist/`。
+- zip 内固定包含：`komari-theme.json`、`preview.png`、`LICENSE`、`dist/`。
 - `preview.png` 来自 [docs/preview.png](docs/preview.png)，打包时重命名。
 
 ## 2. 技术栈
@@ -60,18 +60,12 @@ bun run dev       # Vite dev server，代理 /api 到配置目标
 bun run build     # vue-tsc --build + vite build + zip packaging
 bun run release:prepare # verify installer ZIP and create the filtered release snapshot
 bun run preview   # 预览 production build
-bun run lint      # eslint --fix --cache
+bun run lint      # 只读检查；lint:fix 为显式修改操作
 ```
 
-本项目有确定性的 Playwright 回归套件：
+第一阶段不访问 GitHub，不执行功能验证。仅核对源码、版本和构建钩子，执行必要的 `bun run build-only`，检查 ZIP、SHA 和完整隐私，交付后等试装批准。以下所有验证条目均在获批第二阶段按实际影响选用。
 
-```bash
-bun run lint
-bun run build
-bun run test:visual
-```
-
-浏览器与完整回归仅在获批候选的第二阶段运行；不得在第一阶段提前执行本手册中的验证条目。
+按 CODEX.md §11 合并 Level 0 文档、1 局部 UI、2 功能、3 核心和 4 全面专项的必要范围。完整矩阵不再默认执行。构建含类型检查；`test:visual` 与 `test:webkit` 使用已核实的现有 dist，按文件或 grep 选用。相同输入、环境和范围的可信通过结果只做一次，本地与 CI 分工。正式发布只用获批原包，发布后仅复核结果、资产、说明、市场条件及安全隐私；文档收尾不重跑产品。所有阶段和文档变更均保留完整隐私检查。
 
 ## 4. 根目录地图
 
@@ -400,7 +394,7 @@ HomeView tool button
 ### 12.5 改发布逻辑或版本
 
 1. 更新 [komari-theme.json](komari-theme.json) 的 `version`；如果 [package.json](package.json) 已有顶层 `version` metadata，也同步它，但不能把它当作 release source。
-2. 候选、审批、完整验证和集中正式发行的唯一流程见 [CODEX.md §11](CODEX.md#11-two-stage-candidate-validation-and-publication-policy)。记录当前阶段与可追溯产物，不将客户 ZIP 纳入 Git。
+2. 候选、审批、分级验证和集中正式发行的唯一流程见 [CODEX.md §11](CODEX.md#11-two-stage-candidate-validation-and-publication-policy)。记录当前阶段与可追溯产物，不将客户 ZIP 纳入 Git。
 
 ## 13. 里程碑边界
 
@@ -486,5 +480,5 @@ HomeView tool button
 - [ ] 敏感功能有权限验证。
 - [ ] theme setting 已在 app store 归一化。
 - [ ] 没引入 Naive UI / UnoCSS / SCSS / lucide-vue-next。
-- [ ] 区分第一阶段生产编译与第二阶段完整验证；列出实际执行与未执行事项。
+- [ ] 区分第一阶段生产编译与第二阶段按需验证；列出通过、无关未执行、失败、环境阻塞及待授权事项。
 - [ ] [AICACHE.md](AICACHE.md) 已更新。

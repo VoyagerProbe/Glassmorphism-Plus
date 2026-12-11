@@ -1,0 +1,38 @@
+name: WebKit palette project
+description: Preserve discovery, execution and stress evidence for one device
+inputs:
+  project:
+    description: Playwright device project
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bunx playwright install --with-deps webkit
+    - name: Verify all palette and material cases for this project
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        set -eu
+        cases=(tests/visual/palette-colors.spec.ts tests/visual/palette-editor.spec.ts tests/visual/palette-material.spec.ts)
+        mkdir -p palette-reports
+        cli=node_modules/@playwright/test/cli.js
+        PLAYWRIGHT_JSON_OUTPUT_FILE=palette-reports/list.json node "$cli" test "${cases[@]}" --config playwright.webkit.config.ts --project "$PROJECT" --list --reporter=json
+        PLAYWRIGHT_JSON_OUTPUT_FILE=palette-reports/results.json node "$cli" test "${cases[@]}" --config playwright.webkit.config.ts --project "$PROJECT" --retries=0 --reporter=line,json --output=test-results/webkit-palette
+    - name: Retain unmodified project reports
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: webkit-palette-lane-${{ inputs.project }}
+        path: palette-reports/
+        if-no-files-found: error
+        retention-days: 14
+    - name: Retain project failure diagnostics
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: webkit-palette-diffs-${{ inputs.project }}
+        path: test-results/
+        if-no-files-found: warn
+        retention-days: 14

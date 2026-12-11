@@ -114,4 +114,4 @@ Do not rename/move these files without updating helper mappings and checking all
 
 ## Validation
 
-Follow [CODEX.md §11](../CODEX.md#11-two-stage-candidate-validation-and-publication-policy) for authorization and timing. For Stage 1 review source and package only; record deferred checks in the private AICACHE. In Stage 2 run all applicable configured suites, including the deterministic Playwright suite in `tests/visual/`, and record actual results. Do not invent a Vitest or `bun test` command.
+Follow [CODEX.md §11](../CODEX.md#11-two-stage-candidate-validation-and-publication-policy). Stage 1 is offline source, production packaging and complete privacy review only. All functional checklists above apply only after trial approval and only to affected areas. In Stage 2 select by risk, reuse verified dist and run targeted Playwright cases (full suites on demand). Record actual results and deferrals privately.

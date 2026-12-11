@@ -168,7 +168,6 @@ Stage 1 uses only the inspected production compilation/packaging part (currently
 
 ```bash
 bun run dev
-bun run type-check
 bun run lint
 bun run build
 bun run test:visual
@@ -177,12 +176,14 @@ bun run release:prepare
 bun run preview
 ```
 
-`bun run build` includes type-checking: one successful build covers both gates.
-Do not repeat type-check or rebuild unchanged inputs. `bun run test:visual`
-builds again; use the installed Playwright CLI to reuse validated dist when safe.
-Use installed ESLint on changed files without automatic unrelated fixes; the
-project lint script includes `--fix`, so scope it and review the resulting diff.
-In Stage 2 run the complete applicable suite, including the configured browsers; targeted diagnostics do not replace full gates. Report unrun suites as unrun.
+`bun run build` includes type-checking. Use `bun run type-check` separately
+only when reusing verified build output that was not type-checked. Use read-only
+`bun run lint`; `lint:fix` is an explicit edit, never a validation step.
+`test:visual` and `test:webkit` use existing dist, never build per project.
+Ensure dist matches the intended inputs and preview port is not serving another
+build. Select files/projects or --grep; unfiltered suites are for broad checks.
+Only use `test:visual:update` for specifically reviewed baselines. Reuse the
+same artifact across relevant jobs. See §11 for scope, not a fixed command list.
 
 Do not invent `bun test`, Vitest, or another test framework unless it actually
 exists in the repository. Never claim an unexecuted command passed.
@@ -202,7 +203,9 @@ snapshots, or fabricating unrealistic fixtures that avoid the failure.
 When tests fail, determine whether the cause is implementation, stale expectation,
 unrealistic fixture, or environment. Visual snapshots may change only when the
 product change truly requires it. Update only directly affected snapshots and
-document why.
+document why. Do not raise retry counts, discard failed evidence, silently accept
+missing jobs, bypass required checks or substitute diagnostics for a required
+case. Investigate the failure; repeat affected checks, not unrelated successes.
 
 ## 11. Two-stage candidate, validation and publication policy
 
@@ -211,19 +214,57 @@ This is the single authoritative workflow for this and future product revisions,
 ### Stage 1 — local candidate; stop for user installation
 
 1. Preserve existing work, Git references and same-version ZIPs. Start at the user-approved, verified local source baseline. Edit only the requested product and rule files. No GitHub access (including fetch/pull, API reads, push, PR, tags, Release, workflows or market operations).
-2. Inspect real scripts and their hooks. Review source and identity; use only the necessary production bundler with the approved lockfile. Isolate its versioned output so it cannot overwrite an older installer. Do not run browsers, Playwright, screenshots, smoke, unit/integration tests, lint, independent type-check, full validation, or release preparation in this stage. Do not weaken the normal build, test suite or CI.
+2. Inspect real scripts and their hooks. Review source and identity; use only the necessary production bundler with the approved lockfile (currently `bun run build-only`). Isolate its versioned output so it cannot overwrite an older installer. Do not run browsers, Playwright, screenshots, smoke, unit/integration tests, lint, independent type-check, full validation, or release preparation in this stage. Do not weaken quality or safety gates. Perform complete §18 privacy and ZIP review.
 3. Deliver the real installer in a new, never-overwritten `<version>/local-candidate-YYYYMMDD-NN/` directory. Record source commit (or dirty inputs), filename, size, full SHA-256, safe archive structure, privacy scan and what was **not** tested. README/changelog changes remain unpublished drafts. Stop. Local compilation and archive inspection are not functional verification.
 
 ### Stage 2 — explicit approval of a specific candidate
 
 1. Confirm the user's successful trial and explicit scope of approval against candidate number, filename, source and ZIP SHA-256 (`H_APPROVED`). Silence, approval of an older build, or feedback asking for changes is not approval. Test-only permission stops before remote publication.
-2. Run all applicable real gates: lint, type-check, complete build, unit/integration suites where present, the configured browsers and visual regressions, Tooltip, palette permissions/save, Worker, isolated Komari installation and final privacy review. Use a separate verification output; do not overwrite the approved ZIP. Preserve data assertions, thresholds and required coverage; report missing environments honestly.
-3. A fixture/test-only correction with unchanged production inputs and ZIP requires the affected and complete applicable validation, not new installer bytes. Any change to product inputs, manifest, layout or packaged payload stops publication: return to Stage 1 with a new numbered ZIP and obtain new trial approval. Fix any privacy issue before public action.
+2. Set the necessary scope below. Assign each gate once to local or CI, preferring required CI for equivalent jobs. Verify the original ZIP and inputs locally; use separate paths for QA, never overwrite that ZIP. Prepare the final source and any known documentation together, without claiming an unpublished release succeeded. Complete required local gates, privacy and staged-file review before public action.
+3. A test, CI or docs correction with identical product inputs and ZIP requires review of the affected checks only. If a production input, manifest, layout or payload changes, stop publication: issue a new numbered candidate and obtain new trial approval. Fix any privacy issue before public action.
 4. With publication authorized and local gates passed, check live account, repo, main, complete tags/releases/assets, concurrent changes, protection and market references. Safely integrate source and docs, use a normal non-force push, and wait for every applicable remote quality/security check on the final commit. Verify final tag/source provenance, documenting any docs/test-only differences from the approved product inputs.
 5. Publish directly as **Stable / Latest** (title = tag, draft=false, prerelease=false), not an intermediate Pre-release. Use the exact approved original ZIP as the sole customer asset. Do not rebuild to change its status. Re-download outside the source tree; require `H_DOWNLOAD == H_APPROVED`, equal size, safe extraction, manifest and runtime resources. Reconcile README, changelog and Release with the actual result; docs-only closeout does not move the production tag.
 6. If the name already exists, stop before changing anything: inventory the peeled tag, Release target/status, assets, hashes and market references. Replacing a different draft/Pre-release or moving a tag requires separate, object-specific approval and backup. No overwrite, deletion, downgrade or bypass of Stable/Latest, immutable/protected tags or assets; do not invent a different version. The market uses the existing short; no submission on the user's behalf.
 
 A build, a handoff, Git operations and a completed public release are distinct outcomes; record only what actually happened.
+
+### Scope and execution — permanent defaults
+
+Combine affected areas, dependencies and risks across the entire change, including
+deleted and renamed paths. The version number is not a risk assessment. Every
+level requires complete privacy, credential and provenance checks (§18). Every
+installer requires §14 even if no functional test is relevant.
+
+| Level | Change                                                                                                | Required scope after approval                                                                                                                                                                                                       |
+| ----- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | README, CHANGELOG, release copy, ordinary docs or clearly inert comments                              | Content, links, version and privacy only. No product build or browser. Never classify preview.png, runtime assets or packaging inputs by directory alone.                                                                           |
+| 1     | Local icon, spacing, clipping or CSS                                                                  | Quality and compile once, representative desktop/mobile, light/dark and affected sizes/states. Add Safari/interaction checks for real platform risk only. No unrelated history, palette, Worker, backend or full screenshot matrix. |
+| 2     | Feature interactions and saves                                                                        | Quality/build and affected module, direct dependencies and relevant platforms. Include authorization, cancellation, readback and unknown fields for settings; mouse, touch, scroll and dismissal for Tooltip.                       |
+| 3     | API/RPC, auth, stores, history, scheduling, Worker, startup, compatibility, dependencies or packaging | Expand for affected data, security, platform and migration boundaries. Require concrete evidence for integrity and permissions. Include isolated official installations when backend or packaging behavior changes.                 |
+| 4     | Explicit full audit, major release or architecture, complex cross-module risk                         | Full relevant Chromium, WebKit, compatibility and regression capabilities remain available by manual dispatch. Add distinct OS, device or same-data reference comparisons as justified.                                             |
+
+CI changes require syntax, dependency, trigger, routing and failure-path checks,
+not automatically all product tests. Use `scripts/validation-scope.mjs` with the
+previous verified commit for the committed range; review unstaged and new files
+separately. Verify active remote protection and expected check names **before**
+pushing in Stage 2. Do not change protections; stop on conflict. Check all
+selected results and validation-result on the actual final SHA before tagging.
+Unknown impact warrants escalation of coverage. Never treat an unexpected skip,
+cancelled job or missing required check as success.
+
+Use one pre-release product validation cycle. Reuse success only with evidence
+of identical inputs, sources, scope, tooling, dependencies and equivalent
+environment. Preserve meaningful OS/browser differences. Recheck affected
+areas after changes. Avoid duplicate logs, scans unrelated to safety, screenshots,
+long repeated reports and frequent polling. Time targets never justify omissions.
+
+Post-publication checks only: reread the actual Release, title, tag and peeled
+commit, Latest, draft=false, prerelease=false, one ZIP. Verify downloaded bytes,
+size, full approved SHA-256, safe extraction, manifest, runtime, licenses, §18,
+README/CHANGELOG/body consistency and market identity/eligibility. No product
+rerun for tag/Release events, asset upload or Level 0 follow-up. Report corruption,
+leaks or mismatches immediately and stop; do not silently repair published assets.
+The read-only manual verifier is optional if equivalent evidence already exists.
 
 ## 12. Version source of truth
 
@@ -406,8 +447,13 @@ are true:
 
 ## 18. Mandatory privacy and staged-file review
 
-Before every formal commit, push, or Release, inspect actual candidate/staged files
-for accidental sensitive or local material, including:
+In both stages, including documentation-only work and before each commit, push
+or Release, scan full intended source, changes, actual staged diff and blobs,
+CI/scripts, docs and notes, snapshots when present, ZIP bytes, all extracted
+files and the re-download. Use `python scripts/audit-release.py` for source
+and `--zip PATH --built` for local installer comparison. Supplement with the
+private site, node and reference-image exclusion checks and manual review;
+no broad ignores. Stop on unreviewed findings. Check for:
 
 - `.env` and `.env.local`;
 - tokens, API keys, Authorization headers, passwords, secrets, Telegram tokens;
@@ -527,8 +573,7 @@ succeeds, or an installer ZIP exists. Applicable completion gates include:
 
 - matched candidate trial and Stage 2 publication authorization recorded (§11);
 - requested implementation complete and all applicable regressions pass;
-- type-check, lint, and build pass;
-- relevant Playwright/browser regression pass;
+- one approved scope of quality/build and affected browser/functional checks passes (§11);
 - privacy scan and staged-diff review complete;
 - version consistency and artifact provenance verified;
 - Git remote/branch verified;
@@ -548,6 +593,7 @@ Summarize completed changes, actual causes and fix locations; executed validatio
 and intentionally unrun checks; privacy/identity/copyright review; final commit,
 Release URL, installer name/size/SHA-256 and downloaded parity; remaining limits.
 Keep detailed file lists, logs, command output and provenance evidence locally.
+Separate passed, out of scope, failed, environment blocked and not yet authorized.
 Do not repeat an exhaustive historical matrix or claim unexecuted verification.
 
 ## 26. Permanent-rule maintenance
