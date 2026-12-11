@@ -2,11 +2,13 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
-## 3.0.3（本地候选，尚未发布）
+## [3.0.3] - 2026-12-12（正式发布）
 
 - 首页 Ping 任务摘要复用轨道的蓝色波形和紫色柱状图，保留读屏标签、原有数值和信息入口。
 - 在任务名称的省略边界内预留起始空间，避免首字母贴边裁切。
 - 维护流程按改动范围选择验证，共用构建结果；纯文档和发布收尾不再重复产品回归。
+
+[3.0.3]: https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3
 
 ## [3.0.2] - 2026-11-16（正式发布）
 
