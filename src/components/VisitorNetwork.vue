@@ -272,20 +272,37 @@ onScopeDispose(() => {
 .visitor-trigger:has(.rated) {
   border-color: color-mix(in srgb, var(--selection) 32%, var(--border));
 }
-@container visitor (width < 10.5rem) {
-  .visitor-trigger {
-    gap: 4px;
-    padding-inline: 4px;
+@container node-toolbar (width >= 40rem) {
+  .visitor-slot {
+    /* Match the address font. Reserve 12 digits, three dots and 3px of rounding room. */
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    --address-width: calc(12ch + 0.75em + 3px);
+    --score-width: calc(5em + 10px);
+    /* Globe (15), gaps (12), padding (14) and borders (2). */
+    width: calc(43px + var(--address-width) + var(--score-width));
+    flex: none;
   }
-}
-@container visitor (width < 9rem) {
-  .visitor-trigger svg {
-    display: none;
+  .visitor-badge {
+    width: var(--score-width);
+    text-align: center;
   }
 }
 /* On the wrapped row the controls keep their touch targets. Only the
    address can truncate; the popover and copy action use the full value. */
 @container node-toolbar (width < 40rem) {
+  @container visitor (width < 10.5rem) {
+    .visitor-trigger {
+      gap: 4px;
+      padding-inline: 4px;
+    }
+  }
+  @container visitor (width < 9rem) {
+    .visitor-trigger svg {
+      display: none;
+    }
+  }
   .visitor-slot {
     width: 100%;
     min-width: 0;
