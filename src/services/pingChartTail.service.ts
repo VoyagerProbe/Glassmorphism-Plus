@@ -14,21 +14,45 @@ const receipts = new SharedCache<MetricQueryResponse>({
   cleanupInterval: CACHE_CONFIG.cleanup.interval,
 })
 
-export async function readChartMetricWindow(params: MetricQueryParams, intent: 'window' | 'supplement'): Promise<MetricQueryResponse> {
+let refreshSequence = 0
+
+/** Hold writes until the whole chart batch has passed the node, range and permission guards. */
+export function createChartRead(current: () => boolean, refresh: boolean) {
+  const writes: (() => void)[] = []
+  return {
+    current,
+    suffix: refresh ? `:refresh:${++refreshSequence}` : '',
+    received: new Map<string, MetricQueryResponse>(),
+    stage(write: () => void) {
+      if (current())
+        writes.push(write)
+    },
+    commit() {
+      if (current())
+        writes.forEach(write => write())
+    },
+  }
+}
+
+export type ChartRead = ReturnType<typeof createChartRead>
+
+export async function readChartMetricWindow(params: MetricQueryParams, intent: 'window' | 'supplement', scope: ChartRead): Promise<MetricQueryResponse> {
   const start = Date.parse(String(params.start))
   const end = Date.parse(String(params.end))
   if (!(end > start && end - start <= TIME_MS.day))
-    return queryMetrics(params)
+    return queryMetrics(params, scope)
   const key = getQueryMetricsRequestKey(params)
   // Only background coverage may reuse a completed receipt. Reopening a
   // user-selected range reads that range again, as in the published chart.
-  const cached = intent === 'supplement' ? receipts.get(key) : undefined
+  const cached = scope.received.get(key) ?? (intent === 'supplement' && !scope.suffix ? receipts.get(key) : undefined)
   if (cached)
     return cached
   const revision = getAuthSessionRevision()
-  const response = await queryMetrics(params)
-  if (revision === getAuthSessionRevision())
-    receipts.set(key, response)
+  const response = await queryMetrics(params, scope)
+  if (scope.current() && revision === getAuthSessionRevision()) {
+    scope.received.set(key, response)
+    scope.stage(() => receipts.set(key, response))
+  }
   return response
 }
 
@@ -53,8 +77,9 @@ export async function restoreMissingChartRows<T extends TailRow>(
   ids: ReadonlySet<number>,
   params: MetricQueryParams,
   decode: (response: MetricQueryResponse, since: number, until: number) => T[],
-  current: () => boolean,
+  scope: ChartRead,
 ): Promise<T[]> {
+  const { current } = scope
   const end = Date.parse(String(params.end))
   const width = end - Date.parse(String(params.start))
   // The one-day response is a source for longer charts, not a destination:
@@ -105,9 +130,15 @@ export async function restoreMissingChartRows<T extends TailRow>(
       break
     if (hours * TIME_MS.hour >= width)
       continue
-    const cached = receipts.get(getQueryMetricsRequestKey(at(hours)))
-    if (cached)
-      accept(cached, hours, true)
+    const short = at(hours)
+    const key = getQueryMetricsRequestKey(short)
+    const cached = scope.received.get(key) ?? receipts.get(key)
+    if (!cached)
+      continue
+    // An old receipt may identify a useful tier, never supply data to a refresh.
+    const response = scope.suffix ? await readChartMetricWindow(short, 'supplement', scope) : cached
+    if (current())
+      accept(response, hours, true)
   }
   for (const hours of [24, 1]) {
     if (!current() || !missing.size)
@@ -115,15 +146,16 @@ export async function restoreMissingChartRows<T extends TailRow>(
     if (hours * TIME_MS.hour >= width)
       continue
     const short = at(hours)
-    if (receipts.get(getQueryMetricsRequestKey(short)))
+    const key = getQueryMetricsRequestKey(short)
+    if (scope.received.has(key) || (!scope.suffix && receipts.get(key)))
       continue
     try {
-      const response = await readChartMetricWindow(short, 'supplement')
+      const response = await readChartMetricWindow(short, 'supplement', scope)
       if (current())
         accept(response, hours, false)
     }
     catch (error) {
-      if (pingReadDenied(error))
+      if (scope.suffix || pingReadDenied(error))
         throw error
       break
     }

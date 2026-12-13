@@ -432,7 +432,21 @@ export async function loadMetricDefinitions(): Promise<MetricDefinition[]> {
   return metricDefinitionsCache.set(key, definitions)
 }
 
-export async function queryMetrics(params: MetricQueryParams): Promise<MetricQueryResponse> {
+/** Chart transactions may bypass in-flight reads without cancelling other subscribers. */
+export interface PingReadScope {
+  suffix: string
+  current: () => boolean
+  stage: (write: () => void) => void
+}
+
+export function stagePingWrite(scope: PingReadScope | undefined, write: () => void) {
+  if (scope)
+    scope.stage(write)
+  else
+    write()
+}
+
+export async function queryMetrics(params: MetricQueryParams, scope?: PingReadScope): Promise<MetricQueryResponse> {
   const normalizedParams: MetricQueryParams = {
     ...params,
     hours: normalizeHours(params.hours),
@@ -441,16 +455,16 @@ export async function queryMetrics(params: MetricQueryParams): Promise<MetricQue
 
   const revision = getAuthSessionRevision()
   const response = await requestManager.run(
-    getQueryMetricsRequestKey(normalizedParams),
+    getQueryMetricsRequestKey(normalizedParams) + (scope?.suffix ?? ''),
     async signal => getSharedRpc().queryPublicMetrics(normalizedParams, signal),
     { shouldRetry: shouldRetryMetricRequest },
   )
   if (revision === getAuthSessionRevision())
-    cacheRawPingMetricQuery(normalizedParams, response)
+    stagePingWrite(scope, () => cacheRawPingMetricQuery(normalizedParams, response))
   return response
 }
 
-export async function loadPingMetricStats(params: PingMetricStatsParams): Promise<PingMetricStatsResponse> {
+export async function loadPingMetricStats(params: PingMetricStatsParams, scope?: PingReadScope): Promise<PingMetricStatsResponse> {
   const normalizedParams: PingMetricStatsParams = {
     ...params,
     hours: normalizeHours(params.hours),
@@ -458,7 +472,7 @@ export async function loadPingMetricStats(params: PingMetricStatsParams): Promis
   }
 
   return requestManager.run(
-    getPingMetricStatsRequestKey(normalizedParams),
+    getPingMetricStatsRequestKey(normalizedParams) + (scope?.suffix ?? ''),
     async signal => getSharedRpc().getPublicPingMetricStats(normalizedParams, signal),
     { shouldRetry: shouldRetryMetricRequest },
   )
@@ -688,22 +702,24 @@ export function getPingMetricBatchCapabilitySnapshot(): Readonly<{
   })
 }
 
-export async function loadPublicPingTasks(): Promise<PingTaskInfo[]> {
-  return [...(await loadPublicPingTaskCatalog()).tasks]
+export async function loadPublicPingTasks(scope?: PingReadScope): Promise<PingTaskInfo[]> {
+  return [...(await loadPublicPingTaskCatalog(scope)).tasks]
 }
 
-export async function loadPublicPingTaskCatalog(): Promise<PublicPingTaskCatalog> {
+export async function loadPublicPingTaskCatalog(scope?: PingReadScope): Promise<PublicPingTaskCatalog> {
   const key = getPublicPingTasksRequestKey()
-  const cached = publicPingTaskCatalogCache.get(key)
+  const cached = scope?.suffix ? undefined : publicPingTaskCatalogCache.get(key)
   if (cached)
     return cached
 
   const catalog = await requestManager.run(
-    key,
+    key + (scope?.suffix ?? ''),
     async () => buildPublicPingTaskCatalog(await getSharedRpc().getPublicPingTasks()),
     { shouldRetry: shouldRetryMetricRequest },
   )
-  return publicPingTaskCatalogCache.set(key, catalog)
+  if (key === getPublicPingTasksRequestKey())
+    stagePingWrite(scope, () => publicPingTaskCatalogCache.set(key, catalog))
+  return catalog
 }
 
 export function getAssignedPublicPingTask(

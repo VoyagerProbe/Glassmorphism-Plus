@@ -5,6 +5,7 @@ import type { GlassColorPreset, GlassCustomColors, PaletteConfig } from '@/utils
 import { useStorageAsync } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { parseCardPingMode, useNodeCardPingMode } from '@/composables/useNodeCardPingMode'
 import { getAuthSession, getAuthSessionRevision, requirePermission, setAuthSessionFromLogin, verifyLogin } from '@/services/auth.service'
 import { invalidatePaletteAdminSession, verifyPaletteAdminAccess } from '@/services/palette-admin.service'
 import { resolveManagedPalette } from '@/utils/glassTheme'
@@ -789,11 +790,11 @@ const useAppStore = defineStore('app', () => {
   const loading = ref<boolean>(true)
 
   // 使用 VueUse 的 useStorageAsync 实现自动持久化
-  const themeMode = useStorageAsync<ThemeMode>('themeMode', 'auto', localStorage)
+  const themeMode = useStorageAsync<ThemeMode>('themeMode', 'auto')
   const lang = ref<Lang>('zh-CN')
   const publicSettings = ref<PublicSettings>()
-  const nodeSelectedGroup = useStorageAsync<string>('nodeSelectedGroup', 'all', localStorage)
-  const favoriteNodeIds = useStorageAsync<string[]>('theme:favorite-nodes:v1', [], localStorage)
+  const nodeSelectedGroup = useStorageAsync<string>('nodeSelectedGroup', 'all')
+  const favoriteNodeIds = useStorageAsync<string[]>('theme:favorite-nodes:v1', [])
   const isLoggedIn = ref<boolean>(getAuthSession().authenticated)
   const authStatus = ref(getAuthSession().status)
   const authSessionRevision = ref(getAuthSessionRevision())
@@ -831,7 +832,7 @@ const useAppStore = defineStore('app', () => {
   const homeScrollPosition = ref<number>(0)
 
   // 使用 null 表示未设置，等待主题配置加载后决定
-  const storedViewMode = useStorageAsync<NodeViewMode | null>('nodeViewMode', null, localStorage)
+  const storedViewMode = useStorageAsync<NodeViewMode | null>('nodeViewMode', null)
 
   const beijingTimeTick = ref(Date.now())
   if (typeof window !== 'undefined') {
@@ -870,6 +871,14 @@ const useAppStore = defineStore('app', () => {
     if (isValidNodeCardSize(settings.nodeCardSize))
       return settings.nodeCardSize
     return 'compact'
+  })
+
+  // A missing field on an older installation is valid; a failed settings read isn't.
+  const { nodeCardPingDisplayMode, selectNodeCardPingMode } = useNodeCardPingMode(() => {
+    const settings = publicSettings.value
+    if (!settings || (settings.theme_settings && themeSettings.value === EMPTY_THEME_SETTINGS))
+      return undefined
+    return parseCardPingMode(themeSettings.value.nodeCardPingDisplayMode)
   })
 
   const nodeCardPingTaskBindings = computed(() => parseNodeCardPingTaskBindings(themeSettings.value.nodeCardPingTaskBindings))
@@ -935,6 +944,7 @@ const useAppStore = defineStore('app', () => {
   const hideGeneralCard = computed<boolean>(() => readBooleanSetting(themeSettings.value, 'hideGeneralCard', false))
 
   const visitorInfoEnabled = computed<boolean>(() => readBooleanSetting(themeSettings.value, 'visitorInfoEnabled', true))
+  const visitorAddressSupplement = computed(() => readBooleanSetting(themeSettings.value, 'visitorAddressSupplement', true))
 
   const generalCardEnabledMap = computed<Record<GeneralCardKey, boolean>>(() => {
     const settings = themeSettings.value
@@ -1305,6 +1315,8 @@ const useAppStore = defineStore('app', () => {
     nodeViewMode,
     defaultViewMode,
     nodeCardSize,
+    nodeCardPingDisplayMode,
+    selectNodeCardPingMode,
     nodeCardPingTaskBindings,
     nodeCardMultiPingRuntimeConfig,
     rpcTransportMode,
@@ -1318,6 +1330,7 @@ const useAppStore = defineStore('app', () => {
     hideEarth,
     hideGeneralCard,
     visitorInfoEnabled,
+    visitorAddressSupplement,
     generalCardEnabledMap,
     generalCardOrder,
     homeToolsEnabled,

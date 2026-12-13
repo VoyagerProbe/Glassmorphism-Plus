@@ -13,14 +13,19 @@ import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import VisitorNetwork from '@/components/VisitorNetwork.vue'
+import { usePingCardLabels } from '@/composables/useNodeCardPingMode'
 import { ensureNodeCardPingTaskCatalog } from '@/composables/useNodeCardPingTaskCatalog'
 import { useVisitorAudit } from '@/composables/useVisitorAudit'
+import { pingCardIcons } from '@/constants/pingCardIcons'
 import { UI_CONFIG } from '@/constants/ui'
 import { useAppStore } from '@/stores/app'
 import { useNodesStore } from '@/stores/nodes'
 import * as financeHelper from '@/utils/financeHelper'
 import {
   getRealtimePeakSpeed,
+  getRealtimeTotalSpeed,
   getTotalTraffic,
   isExpiringNode,
   isHighLoadNode,
@@ -117,13 +122,15 @@ onDeactivated(() => {
   appStore.homeScrollPosition = window.scrollY
 })
 
+const searchOpen = ref(false)
+const searchBox = ref<HTMLElement>()
 const searchText = ref('')
 const debouncedSearchText = ref('')
 const activeHomeTool = ref<HomeToolKey>('nodes')
 const activeQuickControl = ref<HomeQuickControlKey | null>(null)
 const exchangeRates = ref(financeHelper.DEFAULT_EXCHANGE_RATES)
 const excludeFreeNodes = ref(true)
-const pingDialogNode = ref<NodeData | null>(null)
+const pingDialog = ref<{ node: NodeData, taskId?: number } | null>(null)
 
 const homeToolPermissionMap: Record<PrivateHomeToolKey, PermissionKey> = {
   topology: 'nodeTopology',
@@ -290,12 +297,52 @@ const groupNodeList = computed(() => {
   return nodesStore.visibleNodes.filter(node => node.groups.includes(selectedGroup))
 })
 
+// A view switch must not discard the order chosen in the table.
+const sortKey = ref('')
+const sortDir = ref<1 | -1>(1)
+watch([() => appStore.nodeSelectedGroup, () => debouncedSearchText.value.trim(), activeQuickControl], () => {
+  sortKey.value = ''
+  sortDir.value = 1
+})
+
 const nodeList = computed(() => {
   let filtered = groupNodeList.value
   if (debouncedSearchText.value.trim()) {
     filtered = filtered.filter(n => isNodeMatchSearch(n, debouncedSearchText.value))
   }
-  return getQuickControlNodes(filtered, activeQuickControl.value)
+  const nodes = getQuickControlNodes(filtered, activeQuickControl.value)
+  const key = sortKey.value
+  const dir = sortDir.value
+  if (!key)
+    return nodes
+  return [...nodes].sort((a, b) => {
+    switch (key) {
+      case 'status': return dir * ((a.online ? 1 : 0) - (b.online ? 1 : 0))
+      case 'region': {
+        const va = (a.region || '').toLowerCase()
+        const vb = (b.region || '').toLowerCase()
+        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
+      }
+      case 'name': {
+        const va = (a.name || '').toLowerCase()
+        const vb = (b.name || '').toLowerCase()
+        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
+      }
+      case 'uptime': return dir * ((a.uptime ?? 0) - (b.uptime ?? 0))
+      case 'os': {
+        const va = (a.os || '').toLowerCase()
+        const vb = (b.os || '').toLowerCase()
+        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
+      }
+      case 'cpu': return dir * ((a.cpu ?? 0) - (b.cpu ?? 0))
+      case 'mem': return dir * ((a.ram ?? 0) / (a.mem_total || 1) - (b.ram ?? 0) / (b.mem_total || 1))
+      case 'disk': return dir * ((a.disk ?? 0) / (a.disk_total || 1) - (b.disk ?? 0) / (b.disk_total || 1))
+      case 'traffic':
+      case 'rate':
+        return dir * (getRealtimeTotalSpeed(a) - getRealtimeTotalSpeed(b))
+      default: return 0
+    }
+  })
 })
 
 const isDenseNodeGrid = computed(() => appStore.nodeViewMode === 'card' && nodeList.value.length > denseNodeAppearThreshold)
@@ -305,6 +352,17 @@ const deferNodeCards = computed(() => appStore.nodeViewMode === 'card' && nodeLi
 function getDeferredNodeCardHeight(_nodeUuid: string): number {
   const size = appStore.nodeCardSize
   const legacyBaseHeight = { mini: 220, compact: 270, comfortable: 310, large: 350 }[size]
+  // Include one recap line per timeline lane in the pre-mount estimate.
+  // The mounted card sizes itself from the actual lane width and count.
+  const mode = appStore.nodeCardPingDisplayMode
+  if (mode !== 'classic') {
+    const count = appStore.nodeCardMultiPingRuntimeConfig.config.global.threeNetworkEnabled ? 3 : 1
+    const body = legacyBaseHeight - { mini: 28, compact: 44, comfortable: 48, large: 56 }[size]
+    const [fixed, lane] = mode === 'timeline'
+      ? ({ mini: [37, 76], compact: [44, 83], comfortable: [49, 90], large: [54, 101] } as const)[size]
+      : ({ mini: [194, 33], compact: [228, 39], comfortable: [253, 45], large: [280, 49] } as const)[size]
+    return body + fixed + count * lane
+  }
   if (!usesNodeCardTaskCatalog.value)
     return legacyBaseHeight
 
@@ -339,16 +397,41 @@ function clearSearch() {
   debouncedSearchText.value = ''
 }
 
-const nodeListSortResetKey = computed(() => {
-  return `${appStore.nodeSelectedGroup}|${debouncedSearchText.value.trim()}|${activeQuickControl.value ?? 'all'}`
-})
+async function toggleSearch() {
+  searchOpen.value = !searchOpen.value
+  if (!searchOpen.value) {
+    clearSearch()
+    return
+  }
+  await nextTick()
+  searchBox.value?.querySelector('input')?.focus({ preventScroll: true })
+}
+
+const pingLabels = usePingCardLabels(() => appStore.lang)
+const viewButtons = computed(() => [
+  { mode: 'classic', label: '传统卡片视图', tip: '传统', icon: pingCardIcons.grid },
+  { mode: 'timeline', label: pingLabels.value.trend, tip: pingLabels.value.trend, icon: pingCardIcons.timeline },
+  { mode: 'events', label: '事件表', tip: '事件表', icon: pingCardIcons.events },
+  { mode: 'list', label: '列表视图', tip: '列表', icon: pingCardIcons.table },
+] as const)
+
+const currentView = computed(() => appStore.nodeViewMode === 'list' ? 'list' : appStore.nodeCardPingDisplayMode)
+
+function selectView(mode: typeof viewButtons.value[number]['mode']) {
+  activeHomeTool.value = 'nodes'
+  if (currentView.value === mode)
+    return
+  if (mode !== 'list')
+    appStore.selectNodeCardPingMode(mode)
+  setNodeViewMode(mode === 'list' ? 'list' : 'card')
+}
 
 function handleNodeClick(node: NodeData) {
   router.push({ name: 'instance-detail', params: { id: node.uuid } })
 }
 
-function openPingDialog(node: NodeData) {
-  pingDialogNode.value = node
+function openPingDialog(node: NodeData, taskId?: number) {
+  pingDialog.value = { node, taskId }
 }
 
 function getNodeItemTransitionKey(node: NodeData): string {
@@ -500,7 +583,7 @@ const nodeCardGridClass = computed(() => {
       <div class="node-info p-4 pt-0 flex flex-col gap-4 relative z-1 pointer-events-none" :class="!!appStore.hideGeneralCard && 'pt-4'">
         <div class="nodes min-w-0">
           <Tabs v-model="appStore.nodeSelectedGroup" class="w-full flex-col gap-4">
-            <div class="flex flex-col gap-2 xl:flex-row xl:items-center">
+            <div class="network-toolbar flex gap-2">
               <div class="home-controls-scroll min-w-0 overflow-x-auto overscroll-x-contain rounded-sm pointer-events-auto touch-pan-x">
                 <div class="flex w-max gap-2">
                   <TabsList class="w-max h-8 bg-background/50 backdrop-blur-xl rounded-md pointer-events-auto">
@@ -534,8 +617,9 @@ const nodeCardGridClass = computed(() => {
                   </div>
                 </div>
               </div>
-              <div class="search flex min-w-0 flex-wrap gap-2 items-center justify-end pointer-events-auto max-sm:justify-start xl:ml-auto">
-                <div v-if="homeTools.length && appStore.homeAdvancedToolsVisible" class="flex h-8 items-center gap-1 rounded-md bg-background/50 p-0.5 backdrop-blur-xs">
+              <div class="search network-tools flex min-w-0 gap-2 items-center pointer-events-auto max-w-full">
+                <VisitorNetwork />
+                <div v-if="homeTools.length && appStore.homeAdvancedToolsVisible" class="network-advanced flex h-8 max-w-full items-center gap-1 overflow-x-auto rounded-md bg-background/50 p-0.5 backdrop-blur-xs">
                   <Button
                     v-for="tool in homeTools" :key="tool.key"
                     variant="ghost" size="icon"
@@ -550,47 +634,59 @@ const nodeCardGridClass = computed(() => {
                   </Button>
                 </div>
 
-                <Button
-                  variant="outline" size="icon" aria-label="卡片视图"
-                  class="w-8 h-8 border-none bg-background/50 backdrop-blur-xs shadow-none hover:bg-background/60 rounded-md"
-                  :class="[appStore.nodeViewMode === 'card' ? '!text-selection !bg-background' : '']"
-                  @click="setNodeViewMode('card')"
-                >
-                  <Icon icon="tabler:layout-grid" :width="14" :height="14" />
-                </Button>
-                <Button
-                  variant="outline" size="icon" aria-label="列表视图"
-                  class="w-8 h-8 border-none bg-background/50 backdrop-blur-xs shadow-none hover:bg-background/60 rounded-md"
-                  :class="[appStore.nodeViewMode === 'list' ? '!text-selection !bg-background' : '']"
-                  @click="setNodeViewMode('list')"
-                >
-                  <Icon icon="tabler:table" :width="14" :height="14" />
-                </Button>
-                <div class="relative z-1 h-8" :class="searchText ? 'w-full sm:w-60' : 'w-8'">
-                  <div class="absolute top-0 right-0 w-full">
-                    <Input
-                      v-model="searchText" placeholder="搜索名称、地区、IP、CPU"
-                      aria-label="搜索节点"
-                      class="transition-all border-none shadow-none h-8 bg-background/50 backdrop-blur-xs rounded-md hover:!bg-background/60 focus:!pl-7.5 focus:placeholder:!text-muted-foreground focus:!bg-background/80 focus:!ring-slate-500/10"
-                      :class="searchText ? '!w-full sm:!w-60 !pl-7.5 pr-7 placeholder:!text-muted-foreground' : 'w-8 placeholder:text-transparent focus:!w-52 sm:focus:!w-60'"
-                      @keydown.esc.prevent="clearSearch"
-                    />
-                    <Icon
-                      icon="tabler:search" :width="14" :height="14"
-                      class="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    />
-                    <button
-                      v-if="searchText"
-                      type="button"
-                      class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      aria-label="清空搜索"
-                      @click="clearSearch"
-                    >
-                      <Icon icon="tabler:x" :width="14" :height="14" />
-                    </button>
-                  </div>
+                <div class="flex max-w-full flex-wrap items-center justify-end gap-2" role="group" aria-label="节点视图与搜索">
+                  <TooltipProvider :delay-duration="200">
+                    <Tooltip v-for="button in viewButtons" :key="button.mode">
+                      <TooltipTrigger as-child>
+                        <Button
+                          type="button" variant="outline" size="icon"
+                          class="w-8 h-8 border-none bg-background/50 backdrop-blur-xs shadow-none hover:bg-background/60 rounded-md"
+                          :class="currentView === button.mode ? '!text-selection !bg-background' : ''"
+                          :aria-label="button.label" :aria-pressed="currentView === button.mode"
+                          @click="selectView(button.mode)"
+                        >
+                          <Icon :icon="button.icon" :width="16" :height="16" aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" :side-offset="6" :collision-padding="8">
+                        {{ button.tip }}
+                      </TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button
+                          type="button" variant="outline" size="icon"
+                          class="w-8 h-8 border-none bg-background/50 backdrop-blur-xs shadow-none hover:bg-background/60 rounded-md"
+                          aria-label="搜索" aria-controls="node-search" :aria-expanded="searchOpen"
+                          @click="toggleSearch"
+                        >
+                          <Icon :icon="pingCardIcons.search" :width="14" :height="14" aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" :side-offset="6" :collision-padding="8">
+                        搜索
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 </div>
               </div>
+            </div>
+            <div v-show="searchOpen" id="node-search" ref="searchBox" class="relative w-full sm:w-60 self-end pointer-events-auto">
+              <Input
+                v-model="searchText" placeholder="搜索名称、地区、IP、CPU"
+                aria-label="搜索节点"
+                class="w-full pr-7 border-none shadow-none h-8 bg-background/50 backdrop-blur-xs rounded-md hover:!bg-background/60 focus:!bg-background/80 focus:!ring-slate-500/10"
+                @keydown.esc.prevent="toggleSearch"
+              />
+              <button
+                v-if="searchText"
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="清空搜索"
+                @click="clearSearch"
+              >
+                <Icon :icon="pingCardIcons.close" :width="14" :height="14" />
+              </button>
             </div>
             <TabsContent v-for="g in groups" :key="g.name" :value="g.name" class="pointer-events-auto">
               <div v-if="activeHomeTool !== 'nodes'" class="mb-4 rounded-lg bg-background/50 px-3 py-2 text-sm text-muted-foreground">
@@ -626,16 +722,17 @@ const nodeCardGridClass = computed(() => {
                       :reduce-motion="reduceDenseNodeEffects"
                       :ping-enabled="isViewActive"
                       @click="handleNodeClick(node)"
-                      @ping-click="openPingDialog(node)"
+                      @ping-click="openPingDialog(node, $event)"
                     />
                   </DeferredRender>
                 </div>
               </TransitionGroup>
               <NodeList
                 v-else-if="nodeList.length !== 0 && appStore.nodeViewMode === 'list'"
+                v-model:sort-key="sortKey"
+                v-model:sort-dir="sortDir"
                 :nodes="nodeList"
                 :transition-key="appStore.nodeSelectedGroup"
-                :sort-reset-key="nodeListSortResetKey"
                 :ping-enabled="isViewActive"
                 @click="handleNodeClick"
                 @ping-click="openPingDialog"
@@ -648,11 +745,12 @@ const nodeCardGridClass = computed(() => {
         </div>
       </div>
       <PingMonitorDialog
-        v-if="pingDialogNode"
-        :open="Boolean(pingDialogNode)"
-        :uuid="pingDialogNode.uuid"
-        :node-name="pingDialogNode.name"
-        @update:open="!$event && (pingDialogNode = null)"
+        v-if="pingDialog"
+        :open="Boolean(pingDialog)"
+        :uuid="pingDialog.node.uuid"
+        :node-name="pingDialog.node.name"
+        :initial-task-id="pingDialog.taskId"
+        @update:open="!$event && (pingDialog = null)"
       />
     </template>
   </div>
@@ -681,6 +779,70 @@ const nodeCardGridClass = computed(() => {
 
 .home-controls-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Flex line breaking uses the actual tab/filter and tool widths. The
+   visitor and view controls travel as a single unit to the second line. */
+.network-toolbar {
+  container: node-toolbar / inline-size;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.network-toolbar .home-controls-scroll {
+  flex: none;
+  max-width: 100%;
+}
+.network-tools {
+  flex: 1 0 max-content;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.network-tools > [role='group'] {
+  flex: none;
+  flex-wrap: nowrap;
+  max-width: none;
+}
+.network-tools > div:not([role='group'], .visitor-slot) {
+  min-width: 2rem;
+}
+@container node-toolbar (width < 40rem) {
+  .network-tools {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 8px;
+  }
+  .network-tools > [role='group'] {
+    grid-area: 1 / 2;
+    gap: 8px;
+  }
+  .network-tools > [role='group'] > :deep(button) {
+    flex: none;
+    width: 32px;
+    height: 32px;
+  }
+  .network-advanced {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+  }
+}
+@container node-toolbar (width <= 385px) {
+  .network-tools > [role='group'] {
+    gap: 4px;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (max-width: 639px) {
+    .network-tools {
+      flex-basis: 100%;
+    }
+    .network-tools > [role='group'] {
+      gap: 4px;
+    }
+  }
 }
 
 .node-card-switch-enter-active,

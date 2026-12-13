@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { NodeData } from '@/stores/nodes'
+import type { PingLane } from '@/utils/nodeCardPingModes'
 import { Icon } from '@iconify/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import NodeCardPingGroup from '@/components/NodeCardPingGroup.vue'
+import NodeCardPingModes from '@/components/NodeCardPingModes.vue'
 import { Badge } from '@/components/ui/badge'
 import { CardX } from '@/components/ui/card-x'
 import { DataTooltip } from '@/components/ui/data-tooltip'
@@ -14,6 +16,7 @@ import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatDateTime, 
 import { getNodeCardPingTaskId } from '@/utils/nodeCardPingBindings'
 import { getDiskPercentage, getMemoryPercentage, getTrafficUsed, getTrafficUsedPercentage, hasTrafficLimit } from '@/utils/nodeMetricsHelper'
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
+import { parsePingTimestampMs } from '@/utils/pingTime'
 import { getRegionCode, getRegionDisplayName } from '@/utils/regionHelper'
 import { formatCurrencyValue, formatPriceWithCycle, getDaysUntilExpired, getExpireStatus, getRemainingValue, isFreePrice, parseTags } from '@/utils/tagHelper'
 
@@ -27,7 +30,7 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{
   click: []
-  pingClick: []
+  pingClick: [taskId?: number]
 }>()
 const appStore = useAppStore()
 const isFavorite = computed(() => appStore.isFavoriteNode(props.node.uuid))
@@ -101,6 +104,7 @@ const diskPercentage = computed(() => getDiskPercentage(props.node))
 const diskStatus = computed(() => getStatus(diskPercentage.value))
 
 const {
+  pingStats,
   latencyRenderBars,
   lossRenderBars,
   latencyDisplay,
@@ -111,6 +115,26 @@ const {
   enabled: () => props.pingEnabled && usesLegacyPingDisplay.value,
   retainSnapshotWhenDisabled: true,
   selectedTaskId: legacySelectedTaskId,
+  trend: () => appStore.nodeCardPingDisplayMode === 'timeline',
+})
+
+// The original no-binding path is a node summary, not a new task.
+const summaryLanes = computed<PingLane[]>(() => {
+  const stats = pingStats.stats.value
+  return [{
+    key: `summary:${legacySelectedTaskId.value ?? 'all'}`,
+    name: '节点汇总',
+    createdAt: parsePingTimestampMs(props.node.created_at),
+    aggregate: {
+      history: stats.history,
+      avgLatency: stats.avgLatency,
+      avgLoss: stats.avgLoss,
+      stale: pingStats.stale.value,
+      status: pingStats.error.value
+        ? 'error'
+        : stats.hasData ? 'data' : pingStats.loading.value ? 'pending' : 'confirmed_missing',
+    },
+  }]
 })
 
 function getPingBarGridStyle(width: number, barCount: number): Record<string, string> {
@@ -528,8 +552,16 @@ function hasRegion(region: string | null | undefined): boolean {
           </div>
         </div>
 
-        <!-- 延迟 + 丢包：无显式任务时保留旧双面板；v3 使用固定一行或三行任务条。 -->
-        <div v-if="usesLegacyPingDisplay" class="grid grid-cols-2 gap-1.5" data-node-ping-mode="legacy">
+        <NodeCardPingModes
+          v-if="usesLegacyPingDisplay && appStore.nodeCardPingDisplayMode !== 'classic'"
+          :mode="appStore.nodeCardPingDisplayMode"
+          :node-uuid="props.node.uuid"
+          :lanes="summaryLanes"
+          :size="appStore.nodeCardSize"
+          :online="Boolean(props.node.online)"
+          @open="emit('pingClick')"
+        />
+        <div v-else-if="usesLegacyPingDisplay" class="grid grid-cols-2 gap-1.5" data-node-ping-mode="legacy">
           <button
             v-for="panel in nodeCardPingPanels"
             :key="panel.metric"
@@ -570,11 +602,12 @@ function hasRegion(region: string | null | undefined): boolean {
           v-else
           :node-uuid="props.node.uuid"
           :node-name="props.node.name"
+          :node-created-at="props.node.created_at"
           :size="appStore.nodeCardSize"
           :online="props.node.online"
           :enabled="props.pingEnabled"
           data-node-ping-mode="multi"
-          @click="emit('pingClick')"
+          @click="emit('pingClick', $event)"
         />
 
         <!-- 自定义标签 -->

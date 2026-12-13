@@ -30,13 +30,24 @@ async function main() {
     const oldManifest = JSON.parse(zipFiles(oldZip).get('komari-theme.json'))
     for (const key of ['name', 'short', 'author', 'url', 'preview'])
       assert.deepEqual(installedManifest[key], oldManifest[key], `Preserved manifest ${key}`)
-    // v3 adds palette editor help, but must not replace defaults or presets,
-    // remove existing fields, or silently change any other managed schema.
+    // Pin every intentional schema delta from v2.8.2. Retain all existing fields and defaults.
     const expectedConfiguration = structuredClone(oldManifest.configuration)
     const preset = expectedConfiguration.data.find(field => field.key === 'glassColorPreset')
     assert.equal(preset.options, '翡翠,柔和,高对比,午夜,自定义')
     preset.help = '选择“自定义”后读取下方 JSON；也可通过前台配色中心调整。原有配色与设置保持。'
-    assert.deepEqual(installedManifest.configuration, expectedConfiguration, 'Preserved existing schema with only the palette editor help')
+    const visitor = expectedConfiguration.data.find(field => field.key === 'visitorInfoEnabled')
+    visitor.help = '只控制底部和左下角，首页工具栏常驻。访客浏览器通过 IP.SB 取址，按需用 ipify 补查；公网主地址会发送至 ipnet.coffee 查询纯净度，并按需由 ipwho.is、ipapi.co、IP.SB 查询归属。仅在当前页面内存短暂缓存。免费评分限个人学习、测试和非商业用途。'
+    const controls = expectedConfiguration.data.findIndex(field => field.key === 'homeQuickControlsEnabled')
+    assert(controls > 0)
+    expectedConfiguration.data.splice(controls, 0, {
+      key: 'nodeCardPingDisplayMode',
+      name: '首页延迟与丢包展示模式',
+      type: 'select',
+      default: '传统',
+      options: '传统,延迟趋势,事件表',
+      help: '传统保留双排色块，延迟趋势按 2 分钟绘制近 1 小时的曲线并列出最近两次异常，事件表按时段查看异常。仅影响首页节点卡片，不改变任务绑定。',
+    })
+    assert.deepEqual(installedManifest.configuration, expectedConfiguration, 'Preserved schema with documented help and Ping mode')
     assert.equal(digest(files.get('LICENSE')), digest(readFileSync(resolve(project, 'LICENSE'))))
     assert.equal(digest(files.get('preview.png')), digest(zipFiles(oldZip).get('preview.png')))
     assert.equal(digest(files.get('dist/sw.js')), workerSha)
@@ -98,7 +109,7 @@ async function main() {
     const beforeStorage = await page.evaluate(() => ({ favorites: localStorage.getItem('theme:favorite-nodes:v1'), themeMode: localStorage.getItem('themeMode') }))
     await lab.upload(installer)
     await feed()
-    assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, beforeSettings)
+    assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, { nodeCardPingDisplayMode: '传统', ...beforeSettings })
     assert.deepEqual(readdirSync(resolve(lab.root, 'data/theme')).filter(name => name.toLowerCase() === 'glassmorphism-plus'), ['glassmorphism-plus'])
     for (const [name, bytes] of files)
       assert.equal(digest(readFileSync(resolve(lab.root, 'data/theme/glassmorphism-plus', name))), digest(bytes), `Installed file parity: ${name}`)

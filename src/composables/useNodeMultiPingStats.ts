@@ -16,6 +16,7 @@ export interface NodeMultiPingTaskInput {
 
 export interface UseNodeMultiPingStatsOptions {
   hours?: MaybeRefOrGetter<number>
+  eventSession?: MaybeRefOrGetter<number | undefined>
   maxPoints?: MaybeRefOrGetter<number | undefined>
   bucketCount?: MaybeRefOrGetter<number | undefined>
   batchChunkSize?: MaybeRefOrGetter<number | undefined>
@@ -51,6 +52,7 @@ export function useNodeMultiPingStats(
         : Boolean(toValue(options.retainSnapshotWhenDisabled)),
       pairs,
       window: {
+        eventSession: toValue(options.eventSession),
         hours: options.hours === undefined ? 1 : toValue(options.hours),
         maxPoints: options.maxPoints === undefined
           ? PING_SUMMARY_MAX_COUNT
@@ -63,12 +65,14 @@ export function useNodeMultiPingStats(
 
   const stop = watch(
     resolved,
-    (value, _, onCleanup) => {
+    (value, previous, onCleanup) => {
       activeSubscription?.release()
       activeSubscription = null
       if (!value.enabled || !value.pairs.length || !value.pairs[0]?.nodeUuid) {
-        if (!value.retainSnapshotWhenDisabled)
+        if (!value.retainSnapshotWhenDisabled || previous?.window.eventSession !== value.window.eventSession
+          || (value.window.eventSession !== undefined && JSON.stringify(previous?.pairs) !== JSON.stringify(value.pairs))) {
           snapshots.value = []
+        }
         return
       }
 

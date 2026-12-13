@@ -16,6 +16,7 @@ export interface NodePingBar {
 }
 
 interface UseNodePingDisplayOptions {
+  trend?: MaybeRefOrGetter<boolean>
   enabled?: MaybeRefOrGetter<boolean>
   retainSnapshotWhenDisabled?: MaybeRefOrGetter<boolean>
   selectedTaskId?: MaybeRefOrGetter<string | number | undefined>
@@ -84,6 +85,7 @@ export function useNodePingDisplay(
     retainSnapshotWhenDisabled,
     maxCount: PING_SUMMARY_MAX_COUNT,
     selectedTaskId: options.selectedTaskId,
+    trend: options.trend,
   })
 
   function buildPingBars(metric: NodePingMetric): NodePingBar[] {

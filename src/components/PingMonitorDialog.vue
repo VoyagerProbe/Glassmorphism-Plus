@@ -6,6 +6,7 @@ defineProps<{
   open: boolean
   uuid: string
   nodeName: string
+  initialTaskId?: number
 }>()
 
 const emit = defineEmits<{
@@ -24,6 +25,6 @@ const PingChart = defineAsyncComponent(() => import('@/components/PingChart.vue'
     safe-viewport
     @update:open="emit('update:open', $event)"
   >
-    <PingChart v-if="open && uuid" :key="uuid" :uuid="uuid" loss-history />
+    <PingChart v-if="open && uuid" :key="uuid" :uuid="uuid" :initial-task-id="initialTaskId" loss-history />
   </AppDialog>
 </template>

@@ -12,6 +12,7 @@ import type {
 import type { MetricQueryResponse, PingMetricStatsResponse, PingMetricTaskStats, PingRecord } from '@/utils/rpc'
 import { CACHE_CONFIG } from '@/constants/cache'
 import { PING_SUMMARY_MAX_COUNT } from '@/constants/load'
+import { getAuthSessionRevision } from '@/services/auth.service'
 import { SharedCache } from '@/services/cache.service'
 import { loadPingRecords } from '@/services/history.service'
 import {
@@ -24,7 +25,7 @@ import { pingRefreshScheduler } from '@/services/ping-refresh-scheduler.service'
 import { PING_LATENCY_METRIC, PING_LOSS_METRIC } from '@/utils/metricSeries'
 import { resolvePingHistoryBucketState } from '@/utils/pingHistoryState'
 import { normalizePingMetricSamples } from '@/utils/pingMetricSamples'
-import { createNextAlignedPingTimeWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
+import { createCardPingWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
 
 interface NormalizedPingPair {
   nodeUuid: string
@@ -34,6 +35,7 @@ interface NormalizedPingPair {
 }
 
 interface NormalizedQueryWindow {
+  eventSession?: number
   hours: number
   maxPoints: number
   bucketCount: number
@@ -135,6 +137,7 @@ function normalizePositiveInteger(value: unknown, fallback: number, maximum: num
 
 function normalizeWindow(value: NodeCardPingQueryWindow): NormalizedQueryWindow {
   return {
+    eventSession: value.eventSession,
     hours: normalizePositiveInteger(value.hours, 1, 24 * 365),
     maxPoints: normalizePositiveInteger(value.maxPoints, PING_SUMMARY_MAX_COUNT, 20_000),
     bucketCount: normalizePositiveInteger(
@@ -147,7 +150,10 @@ function normalizeWindow(value: NodeCardPingQueryWindow): NormalizedQueryWindow 
 }
 
 function windowKey(window: NormalizedQueryWindow): string {
-  return JSON.stringify([window.hours, window.maxPoints, window.bucketCount, window.batchChunkSize])
+  const parts = [window.hours, window.maxPoints, window.bucketCount, window.batchChunkSize]
+  if (window.eventSession !== undefined)
+    parts.push(window.eventSession)
+  return JSON.stringify(parts)
 }
 
 function pairKey(pair: NormalizedPingPair, window: NormalizedQueryWindow): string {
@@ -158,6 +164,7 @@ function pairKey(pair: NormalizedPingPair, window: NormalizedQueryWindow): strin
     'metric-series+stats|same-task-legacy',
     pair.nodeUuid,
     pair.taskId,
+    ...(window.eventSession === undefined ? [] : [pair.taskIntervalMs]),
     windowKey(window),
   ])
 }
@@ -173,7 +180,7 @@ function groupKey(taskId: string, window: NormalizedQueryWindow): string {
 }
 
 function currentWindow(window: NormalizedQueryWindow, now = Date.now()) {
-  return createNextAlignedPingTimeWindow(now, window.hours, window.bucketCount)
+  return createCardPingWindow(now, window.hours, window.bucketCount)
     ?? {
       start: now - window.hours * 60 * 60 * 1000,
       end: now,
@@ -597,7 +604,10 @@ export class NodeCardPingCoordinator {
     }
     else {
       this.cacheMisses += 1
-      const snapshot = this.readPersistent(key, pair, window) ?? createPendingSnapshot(pair, window)
+      // Session revisions are page-local. Do not restore another session's
+      // event history from a shared, persistent entry.
+      const saved = window.eventSession === undefined ? this.readPersistent(key, pair, window) : null
+      const snapshot = saved ?? createPendingSnapshot(pair, window)
       entry = {
         key,
         groupKey: groupKey(pair.taskId, window),
@@ -663,7 +673,10 @@ export class NodeCardPingCoordinator {
       group.schedulerSubscription = null
       this.groups.delete(group.key)
     }
-    this.pairCache.set(entry.key, entry)
+    if (entry.window.eventSession !== undefined && entry.window.eventSession !== getAuthSessionRevision())
+      this.pairCache.delete(entry.key)
+    else
+      this.pairCache.set(entry.key, entry)
   }
 
   private refreshGroup(group: GroupTarget): Promise<PingRefreshOutcome> {
@@ -848,7 +861,11 @@ export class NodeCardPingCoordinator {
     ]
     const start = new Date(range.start).toISOString()
     const end = new Date(range.end).toISOString()
-    const cachedSeries = getCachedRawPingMetricSeries(pair.nodeUuid, start, end)
+    // A cache shared with charts can contain other rollup widths. Trend
+    // merges its own observed samples below, keyed by task and bucket count.
+    const trend = range.bucketCount === CACHE_CONFIG.nodePingSummary.trendBucketCount
+    const events = entry.window.eventSession !== undefined
+    const cachedSeries = trend || events ? null : getCachedRawPingMetricSeries(pair.nodeUuid, start, end)
     const rawSeries = cachedSeries ?? seriesResponse?.series ?? null
     const metricSamples: NodeCardPingSample[] = rawSeries
       ? normalizePingMetricSamples(rawSeries, {
@@ -856,7 +873,9 @@ export class NodeCardPingCoordinator {
           taskId: pair.taskId,
           start: range.start,
           end: range.end,
-        }).map(sample => ({ ...sample }))
+          slotWidthMs: trend ? range.bucketWidth : undefined,
+          signedPingAverage: trend,
+        }).filter(sample => !trend || sample.observed).map(sample => ({ ...sample }))
       : []
     const hasMetricObservation = metricSamples.some(sample => sample.observed)
 
@@ -892,7 +911,17 @@ export class NodeCardPingCoordinator {
     }
 
     const freshSamples = hasMetricObservation ? metricSamples : legacySamples
-    const samples = mergeSamples(entry.snapshot.samples, freshSamples, range.start, range.end)
+    // A successful request alone is not a replacement: some backends
+    // send only a tail. Require explicit coverage (including fill markers)
+    // for every slot in the exact requested window before withdrawing data.
+    const authoritative = events && hasMetricObservation && !!seriesResponse
+      && metricSamples.every(sample => !sample.observed
+        || (sample.loss !== null && (sample.loss === 1 || sample.latency !== null)))
+      && Date.parse(seriesResponse.start) === range.start && Date.parse(seriesResponse.end) === range.end
+      && new Set(metricSamples.map(sample => getPingTimeBucketIndex(sample.timestamp, range))
+        .filter(index => index !== null)).size === range.bucketCount
+    const incoming = events && !authoritative ? freshSamples.filter(sample => sample.observed) : freshSamples
+    const samples = mergeSamples(authoritative ? [] : entry.snapshot.samples, incoming, range.start, range.end)
     const observedSamples = samples.filter(sample => sample.observed)
     const latest = latestSampleAt(samples)
     const stats = statsResponse?.stats.filter(stat => normalizeNodeUuid(stat.entity_id) === pair.nodeUuid
@@ -939,6 +968,9 @@ export class NodeCardPingCoordinator {
     if (entry.subscribers === 0 || this.groups.get(entry.groupKey)?.pairEntries.get(entry.key) !== entry)
       return
 
+    if (events && (entry.window.eventSession !== getAuthSessionRevision() || now < entry.snapshot.fetchedAt))
+      return
+
     entry.snapshot = {
       nodeUuid: pair.nodeUuid,
       taskId: pair.taskId,
@@ -955,6 +987,7 @@ export class NodeCardPingCoordinator {
       windowEnd: range.end,
       firstObservedAt,
       fetchedAt: now,
+      authoritative,
       taskIntervalMs,
       canConfirmMissing,
       stale,
@@ -963,7 +996,7 @@ export class NodeCardPingCoordinator {
     }
     entry.refreshing = false
     this.pairCache.set(entry.key, entry)
-    if (observedSamples.length)
+    if (!events && observedSamples.length)
       this.writePersistent(entry)
     this.notify(entry)
   }
@@ -974,6 +1007,7 @@ export class NodeCardPingCoordinator {
   ): Promise<PingRecord[]> {
     const key = JSON.stringify([
       'multi-ping-legacy',
+      ...(entry.window.eventSession === undefined ? [] : [entry.window.eventSession]),
       entry.pair.nodeUuid,
       entry.window.hours,
       entry.window.maxPoints,
@@ -1001,7 +1035,8 @@ export class NodeCardPingCoordinator {
   private stopRefreshing(entry: PairEntry): void {
     entry.refreshing = false
     entry.snapshot = { ...entry.snapshot, refreshing: false }
-    this.pairCache.set(entry.key, entry)
+    if (entry.window.eventSession === undefined || entry.window.eventSession === getAuthSessionRevision())
+      this.pairCache.set(entry.key, entry)
   }
 
   private markPairError(entry: PairEntry, error: unknown): void {
@@ -1032,11 +1067,12 @@ export class NodeCardPingCoordinator {
     pair: NormalizedPingPair,
     window: NormalizedQueryWindow,
   ): NodeCardPingPairSnapshot | null {
-    if (typeof localStorage === 'undefined') {
-      this.persistentCacheMisses += 1
-      return null
-    }
     try {
+      // A restricted origin can throw even when checking the storage getter.
+      if (typeof localStorage === 'undefined') {
+        this.persistentCacheMisses += 1
+        return null
+      }
       const raw = localStorage.getItem(persistentStorageKey(key))
       if (!raw) {
         this.persistentCacheMisses += 1
@@ -1058,9 +1094,9 @@ export class NodeCardPingCoordinator {
   }
 
   private writePersistent(entry: PairEntry): void {
-    if (typeof localStorage === 'undefined')
-      return
     try {
+      if (typeof localStorage === 'undefined')
+        return
       const storageKey = persistentStorageKey(entry.key)
       const envelope: PersistentEnvelope = {
         version: PAIR_CACHE_VERSION,

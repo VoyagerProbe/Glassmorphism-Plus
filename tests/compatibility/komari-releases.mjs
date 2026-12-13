@@ -98,6 +98,8 @@ async function main() {
         const saveSettings = body => lab.request('/api/admin/theme/settings?theme=glassmorphism-plus', { auth: true, body })
         await saveSettings(settings)
         const beforeSettings = (await rpc('public:getPublicSettings')).theme_settings
+        // Komari exposes new managed defaults on upgrade. Preserve every prior value, including custom modes.
+        const upgradedSettings = { nodeCardPingDisplayMode: '传统', ...beforeSettings }
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' })
         const page = await context.newPage()
         const errors = []
@@ -154,7 +156,7 @@ async function main() {
         const entry = await page.locator('script[type="module"][src]').first().getAttribute('src')
         const uploaded = await lab.upload(installer)
         assert.equal(uploaded.sha256, installerSha)
-        assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, beforeSettings)
+        assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, upgradedSettings)
         for (const [name, bytes] of files)
           assert.equal(digest(readFileSync(resolve(lab.root, 'data/theme/glassmorphism-plus', name))), digest(bytes), `Installed parity: ${name}`)
         await feed()
@@ -170,7 +172,7 @@ async function main() {
           await expect(page.getByTestId('palette-entry')).toBeVisible()
           await expect(page.locator('.node-card').first()).toHaveCSS('color', 'rgb(225, 226, 227)')
           assert.equal(await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('app').appliedLocalPalette), undefined)
-          assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, beforeSettings)
+          assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, upgradedSettings)
         }
         await expect.poll(() => page.evaluate(uuid => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('nodes').nodes.find(n => n.uuid === uuid)?.cpu, client.uuid)).toBe(12)
         await page.locator('[data-node-ping-header="latency"]').first().click()
@@ -221,7 +223,7 @@ async function main() {
           await modeContext.close()
         }
         await saveSettings(settings)
-        assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, beforeSettings)
+        assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, upgradedSettings)
         assert.equal((await rpc('public:getMe')).logged_in, false)
         assert.equal((await rpc('public:getMe', undefined, true)).logged_in, true)
         const split = lab.cookie.indexOf('=')

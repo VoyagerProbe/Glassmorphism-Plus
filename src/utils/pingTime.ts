@@ -99,6 +99,7 @@ export function createNextAlignedPingTimeWindow(
   now: number,
   hours: number,
   bucketCount: number,
+  alignmentMs: number = PING_TIME_WINDOW_ALIGNMENT_MS,
 ): PingTimeWindow | null {
   if (!Number.isFinite(now) || !Number.isFinite(hours) || hours <= 0)
     return null
@@ -108,8 +109,15 @@ export function createNextAlignedPingTimeWindow(
   if (!Number.isFinite(bucketWidth) || bucketWidth <= 0)
     return null
 
-  const end = (Math.floor(now / PING_TIME_WINDOW_ALIGNMENT_MS) + 1) * PING_TIME_WINDOW_ALIGNMENT_MS
+  const end = (Math.floor(now / alignmentMs) + 1) * alignmentMs
   return createPingTimeWindow(end - duration, end, bucketCount)
+}
+
+// Only the home trend opts into a two-minute rollover. Charts and the
+// other card modes keep their original three-minute window identity.
+export function createCardPingWindow(now: number, hours: number, count: number) {
+  const trend = hours === 1 && count === CACHE_CONFIG.nodePingSummary.trendBucketCount
+  return createNextAlignedPingTimeWindow(now, hours, count, trend ? 3_600_000 / count : undefined)
 }
 
 /** Returns the bucket index for a timestamp in the strict half-open [start, end) interval. */

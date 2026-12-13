@@ -40,6 +40,8 @@ export interface PingMetricSample {
 export interface PingMetricSampleOptions {
   /** The full chart explicitly requests avg of success values and the -1 failure sentinel. */
   signedPingAverage?: boolean
+  /** Optional projection guard: do not split a backend rollup across trend slots. */
+  slotWidthMs?: number
   entityId?: string
   taskId?: string
   start?: number
@@ -107,10 +109,23 @@ export function normalizePingMetricSamples(
     if (!taskId || (requestedTaskId && taskId !== requestedTaskId))
       continue
 
+    const width = options.slotWidthMs
+    const interval = (series.interval_seconds ?? 0) * 1000
+    if (width && series.downsampled && (!(interval > 0) || interval > width))
+      continue
+
     for (const point of series.points) {
       const timestamp = parsePingTimestampMs(point.time)
       if (timestamp === null || !isInRequestedWindow(timestamp, options))
         continue
+
+      if (width && series.downsampled) {
+        // Komari can return raw probes alongside aligned minute rollups.
+        // An off-grid exact probe has no duration to carry into the next slot.
+        const raw = point.count === 1 && timestamp % interval !== 0
+        if (!raw && (timestamp - (options.start ?? 0)) % width + interval > width)
+          continue
+      }
 
       const key = JSON.stringify([entityId, taskId, timestamp])
       const sample = samplesByKey.get(key) ?? {

@@ -10,6 +10,8 @@ export interface EffectiveNodePingPair {
 
 export interface NodeCardPingQueryWindow {
   hours: number
+  /** Only the event log retains confirmed readings across incremental refreshes. */
+  eventSession?: number
   maxPoints?: number
   bucketCount?: number
   batchChunkSize?: number
@@ -58,6 +60,8 @@ export interface NodeCardPingPairSnapshot {
   windowStart: number
   windowEnd: number
   firstObservedAt: number
+  /** Complete, successful history replaces retained cells, including withdrawals. */
+  authoritative?: boolean
   fetchedAt: number
   taskIntervalMs: number
   canConfirmMissing: boolean

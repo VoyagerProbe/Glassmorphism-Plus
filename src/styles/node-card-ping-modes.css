@@ -1,0 +1,1089 @@
+/* Only the mounted timeline / events view opts in. The existing node card
+   provides the card layer; use the live palette for the inset layers. */
+.ping-monitor,
+.node-card-ping-task-tooltip {
+  --outage: #8c0921;
+  --no-sample: #b52943;
+}
+.dark :is(.ping-monitor, .node-card-ping-task-tooltip) {
+  --outage: #ff4d55;
+  --no-sample: #ff909c;
+}
+.ping-monitor {
+  container: ping-card / inline-size;
+  min-width: 0;
+  width: 100%;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  --ink: var(--glass-light-text, var(--foreground));
+  --quiet: var(--glass-light-muted-text, var(--muted-foreground));
+  --edge: var(--glass-light-border, var(--border));
+  --panel: var(--glass-light-control, var(--secondary));
+  --cyan: #0284b9;
+  --amber: #9c5d03;
+  --orange: #c0410c;
+  --good: #079669;
+  --wave: color-mix(in srgb, var(--cyan) 90%, var(--ink));
+  --rail: color-mix(in srgb, var(--quiet) 24%, transparent);
+  --selected: color-mix(in srgb, var(--wave) 14%, transparent);
+}
+.dark .ping-monitor {
+  --ink: var(--glass-dark-text, var(--foreground));
+  --quiet: var(--glass-dark-muted-text, var(--muted-foreground));
+  --edge: var(--glass-dark-border, var(--border));
+  --panel: var(--glass-dark-control, var(--secondary));
+  --cyan: #56ceff;
+  --amber: #ffc565;
+  --orange: #ff9168;
+  --good: #34d7ae;
+}
+.color-vision-friendly .ping-monitor {
+  --cyan: var(--chart-1);
+  --amber: var(--warning);
+  --orange: var(--info);
+  --good: var(--chart-3);
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .ping-monitor {
+    --wave: var(--cyan);
+    --rail: rgb(135 151 174 / 27%);
+    --selected: rgb(40 154 222 / 16%);
+  }
+}
+
+/* Density and available width are independent. Default: compact. */
+.ping-monitor .monitor-body {
+  --unit: 12px;
+  --small: 11px;
+  --pad: 9px;
+  --gap: 7px;
+  --inset: 7px;
+  --title: 20px;
+  --plot: 29px;
+  --bar-height: 32px;
+  --bar-cross: 9px;
+  --row-height: 39px;
+  --event-height: 28px;
+  --page: 24px;
+  --ping-dot-size: 7px;
+  --diamond: 7px;
+  --caption: 17px;
+  --lane-title: 19px;
+  --lane-inset: 4.5px;
+  --recap-line: 17px;
+  --recap-type: 11.1px;
+  --lane-pad: 10px;
+  --lane-gap: 5px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  color: var(--ink);
+  font-size: var(--unit);
+  line-height: 1.32;
+  white-space: nowrap;
+}
+.ping-monitor[data-size='mini'] .monitor-body {
+  --unit: 11px;
+  --small: 10px;
+  --pad: 6px;
+  --gap: 4px;
+  --inset: 4px;
+  --title: 18px;
+  --plot: 26px;
+  --bar-height: 27px;
+  --bar-cross: 8px;
+  --row-height: 33px;
+  --event-height: 24px;
+  --page: 22px;
+  --ping-dot-size: 6px;
+  --diamond: 6px;
+  --caption: 15px;
+  --lane-title: 18px;
+  --lane-inset: 4px;
+  --recap-line: 16px;
+  --recap-type: 10.9px;
+  --lane-pad: 9px;
+  --lane-gap: 4px;
+}
+.ping-monitor[data-size='comfortable'] .monitor-body {
+  --unit: 13px;
+  --small: 12px;
+  --pad: 11px;
+  --gap: 8px;
+  --inset: 9px;
+  --title: 22px;
+  --plot: 32px;
+  --bar-height: 35px;
+  --bar-cross: 10px;
+  --row-height: 45px;
+  --event-height: 32px;
+  --page: 27px;
+  --ping-dot-size: 8px;
+  --diamond: 8px;
+  --caption: 19px;
+  --lane-title: 20px;
+  --lane-inset: 5px;
+  --recap-line: 18px;
+  --recap-type: 11.4px;
+  --lane-pad: 11px;
+  --lane-gap: 6px;
+}
+.ping-monitor[data-size='large'] .monitor-body {
+  --unit: 14px;
+  --small: 12.5px;
+  --pad: 13px;
+  --gap: 10px;
+  --inset: 11px;
+  --title: 24px;
+  --plot: 36px;
+  --bar-height: 39px;
+  --bar-cross: 10px;
+  --row-height: 49px;
+  --event-height: 36px;
+  --page: 30px;
+  --ping-dot-size: 8px;
+  --diamond: 9px;
+  --caption: 20px;
+  --lane-title: 22px;
+  --lane-inset: 6px;
+  --recap-line: 20px;
+  --recap-type: 11.6px;
+  --lane-pad: 12px;
+  --lane-gap: 7px;
+}
+.ping-monitor .surface {
+  background: var(--panel);
+  border-radius: calc(6px + var(--gap) * 0.65);
+  padding: var(--inset) var(--pad);
+}
+.ping-monitor button {
+  cursor: pointer;
+  border-radius: 5px;
+  touch-action: manipulation;
+}
+.ping-monitor :is(button, .ping-plot):focus-visible {
+  outline: 2px solid var(--wave);
+  outline-offset: 1px;
+}
+.ping-monitor button[aria-pressed='true'] {
+  background-color: var(--selected);
+}
+@media (hover: hover) {
+  .ping-monitor button:hover:not(:disabled) {
+    background-color: var(--selected);
+  }
+}
+.ping-monitor
+  :is(
+    .monitor-head,
+    .range,
+    .monitor-legend,
+    .monitor-legend > span,
+    .number,
+    .unlock,
+    .report-title,
+    .pager,
+    .moment,
+    .empty-state,
+    .pager button
+  ) {
+  display: flex;
+  align-items: center;
+  gap: max(3px, var(--gap) * 0.65);
+}
+.ping-monitor .monitor-head {
+  min-height: var(--title);
+  font-size: var(--small);
+  color: var(--quiet);
+}
+.ping-monitor .monitor-legend {
+  margin-inline-start: auto;
+  gap: var(--pad);
+}
+.ping-monitor .range {
+  height: var(--title);
+  padding-inline: 2px;
+}
+.ping-monitor :is(.range, .unlock, .pager button, .node-card-ping-marker) svg {
+  flex: none;
+  width: var(--unit);
+  height: var(--unit);
+}
+.ping-monitor .unlock {
+  width: var(--page);
+  height: var(--title);
+  justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.ping-monitor .cursor-label {
+  color: var(--wave);
+  font-weight: 600;
+}
+.ping-monitor .timeline {
+  --pad: var(--lane-pad);
+  display: grid;
+  gap: var(--lane-gap);
+  grid-template-columns: minmax(0, 1fr);
+  /* Equalize any extra font space across real lanes, excluding the ticks. */
+  grid-template-rows: repeat(var(--lane-count), 1fr) auto;
+}
+.ping-monitor .timeline .lane {
+  --title: var(--lane-title);
+  container: ping-lane / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content 16px;
+  grid-template-rows: minmax(var(--title), auto) var(--plot);
+  align-content: start;
+  gap: 2px 7px;
+  padding-block: var(--lane-inset);
+  align-items: center;
+}
+.ping-monitor .timeline .ping-plot {
+  grid-area: 2 / 1 / 3 / -1;
+}
+/* Paint behind the existing third grid row, up to the middle of the 2px
+   plot gap. Only the wash reaches the lane's rounded bottom corners. */
+.ping-monitor .timeline .lane::before {
+  content: '';
+  grid-area: 3 / 1 / 4 / -1;
+  align-self: stretch;
+  margin: -1px calc(-1 * var(--pad)) calc(-1 * var(--lane-inset));
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+  background: var(--quiet);
+  opacity: 0.035;
+  pointer-events: none;
+}
+.dark .ping-monitor .timeline .lane::before {
+  background: #000;
+  opacity: 0.065;
+}
+.ping-monitor .loss-recap::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: -1px;
+  block-size: 1px;
+  color: var(--ink);
+  background: linear-gradient(90deg, transparent, currentColor 16%, currentColor 84%, transparent);
+  opacity: 0.17;
+  pointer-events: none;
+}
+.ping-monitor .loss-recap {
+  grid-area: 3 / 1 / 4 / -1;
+  position: relative;
+  container: ping-recap / inline-size;
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  column-gap: 16px;
+  min-inline-size: 0;
+  min-block-size: var(--recap-line);
+  color: var(--quiet);
+  font-size: clamp(10px, 3.3cqi, var(--recap-type));
+}
+.ping-monitor .recap-item {
+  --icon-gap: 5px;
+  --time-gap: 6px;
+  --dot-gap: 4px;
+  display: inline-flex;
+  flex: none;
+  inline-size: max-content;
+  align-items: center;
+  justify-content: flex-start;
+  min-block-size: var(--recap-line);
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ping-monitor .loss-recap .symbol {
+  width: 6.5px;
+  height: 6.5px;
+  margin-inline: 1.25px calc(1.25px + var(--icon-gap));
+}
+.ping-monitor .recap-cross {
+  width: 9px;
+  height: 9px;
+  margin-inline-end: var(--icon-gap);
+}
+.ping-monitor .recap-period {
+  margin-inline-end: var(--time-gap);
+}
+.ping-monitor .recap-dot {
+  margin-inline: var(--dot-gap);
+}
+.ping-monitor .loss-recap :is(.recap-cross, strong) {
+  color: var(--mark);
+}
+/* Size for two entries even when only one is present. Budget 14 tabular
+   digits per entry (time, rate and three-digit ms) in the actual font. */
+@container ping-lane (width <= 350px) {
+  .ping-monitor .loss-recap {
+    column-gap: 12px;
+  }
+}
+@container ping-lane (width <= 326px) {
+  .ping-monitor .loss-recap {
+    column-gap: 8px;
+  }
+}
+@container ping-recap (width < calc(28ch + 8.6em + 72px)) {
+  .ping-monitor .recap-item {
+    --icon-gap: 4px;
+    --time-gap: 4px;
+    --dot-gap: 2px;
+  }
+}
+@container ping-recap (width < calc(28ch + 8.6em + 58px)) {
+  .ping-monitor .recap-item {
+    font-size: min(1em, max(10px, 3.1cqi));
+    letter-spacing: -0.015em;
+  }
+  .ping-monitor .recap-latency {
+    word-spacing: -0.12em;
+  }
+}
+/* Keep the full period in the button title and accessible name. */
+@container ping-recap (width < calc(28ch + 8.6em + 44px)) and (width < 30em) {
+  .ping-monitor .recap-period > span + span {
+    display: none;
+  }
+}
+@container ping-recap (width < 24em) {
+  .ping-monitor .recap-item {
+    --icon-gap: 2px;
+    --time-gap: 2px;
+    --dot-gap: 1px;
+  }
+}
+.ping-monitor .timeline .number {
+  display: inline-flex;
+  justify-content: flex-start;
+  white-space: nowrap;
+  font-size: calc(var(--unit) + 1px);
+}
+.ping-monitor .timeline .number > * {
+  flex: none;
+}
+.ping-monitor .timeline .metric-value {
+  min-inline-size: 0;
+  inline-size: max-content;
+  max-inline-size: none;
+  white-space: nowrap;
+  text-align: start;
+  letter-spacing: normal;
+  font-stretch: normal;
+}
+.ping-monitor .number {
+  justify-content: flex-end;
+  font-weight: 650;
+}
+.ping-monitor .line-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: calc(var(--gap) * 0.7);
+  min-height: var(--title);
+  text-align: left;
+  font-weight: 650;
+}
+.ping-monitor .line-name {
+  padding-inline-start: 2px;
+  min-width: 1.25em;
+}
+.ping-monitor .timeline .line-title {
+  container: ping-title / inline-size;
+  column-gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ping-monitor .timeline .line-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.ping-monitor .timeline .line-title > :not(.line-name, .line-state) {
+  flex: none;
+}
+.ping-monitor .wait-tag {
+  padding-inline: 5px;
+  border-radius: 5px;
+  font-size: clamp(10px, var(--small), 11px);
+  line-height: 15px;
+  font-weight: 500;
+  background: var(--selected);
+}
+.ping-monitor .wait-tag,
+.ping-monitor .event-wait {
+  color: var(--wave);
+  color: color-mix(in srgb, var(--wave) 50%, var(--ink));
+}
+.dark .ping-monitor .wait-tag,
+.dark .ping-monitor .event-wait {
+  color: color-mix(in srgb, var(--wave) 42%, var(--quiet));
+}
+@container ping-lane (width < 285px) {
+  .ping-monitor .timeline .line-title {
+    column-gap: 3px;
+  }
+  .ping-monitor .wait-tag {
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+}
+@container ping-lane (width < 250px) {
+  .ping-monitor .timeline .line-title:has(.wait-tag + .loss-count) {
+    column-gap: 2px;
+  }
+}
+.ping-monitor :is(.loss-count, .line-state) {
+  color: var(--quiet);
+  font-size: var(--small);
+  font-weight: 450;
+}
+.ping-monitor .timeline .line-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ping-monitor .loss-count {
+  flex: none;
+  background: var(--rail);
+  border-radius: 8px;
+  padding-inline: 4px;
+}
+.ping-monitor .wait-tag svg {
+  display: none;
+  width: 12px;
+  height: 12px;
+}
+/* Only the space left after both readings and the info button matters.
+   Reserve room for the name and a two-digit count; the button's title
+   and accessible name always contain the full waiting message. */
+@container ping-title (width < 108px) {
+  .ping-monitor .wait-tag {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 15px;
+    padding-inline: 0;
+  }
+  .ping-monitor .wait-tag > span {
+    display: none;
+  }
+  .ping-monitor .wait-tag svg {
+    display: block;
+  }
+  .ping-monitor .wait-tag + .loss-count {
+    padding-inline: 2px;
+  }
+}
+@container ping-title (84px <= width < 108px) {
+  .ping-monitor .wait-tag:last-child {
+    width: auto;
+    padding-inline: 3px;
+  }
+  .ping-monitor .wait-tag:last-child > span {
+    display: inline;
+  }
+  .ping-monitor .wait-tag:last-child svg {
+    display: none;
+  }
+}
+
+.ping-monitor [data-mark='minor'] {
+  --mark: var(--amber);
+}
+.ping-monitor [data-mark='major'] {
+  --mark: var(--orange);
+}
+.ping-monitor [data-mark='outage'] {
+  --mark: var(--outage);
+}
+.ping-monitor [data-mark='missing'] {
+  --mark: var(--no-sample);
+}
+.ping-monitor .no-sample-dot {
+  background-color: var(--no-sample);
+}
+.ping-monitor .node-card-ping-status-dot-outage {
+  background-color: var(--outage);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--outage) 40%, transparent);
+}
+.ping-monitor .no-sample-value,
+:is(.ping-monitor, .node-card-ping-task-tooltip) [data-tone='gap'] {
+  color: var(--no-sample);
+  white-space: nowrap;
+}
+.ping-monitor [data-mark='waiting'] {
+  --mark: var(--rail);
+}
+.ping-monitor [data-mark='ok'] {
+  --mark: var(--good);
+}
+.ping-monitor .log-line strong,
+.ping-monitor .loss:is([data-mark='minor'], [data-mark='major'], [data-mark='outage']) {
+  color: var(--mark);
+}
+:is(.ping-monitor, .node-card-ping-task-tooltip) [data-tone='outage'],
+.ping-monitor :is(.loss-recap, .log-line) [data-tone='outage'] {
+  color: var(--outage);
+}
+.ping-monitor .symbol {
+  display: inline-block;
+  width: var(--diamond);
+  height: var(--diamond);
+  flex: none;
+  background: var(--mark);
+  border-radius: 22%;
+  margin-inline: 2px;
+  transform: rotate(45deg);
+}
+.ping-monitor [data-mark='outage'] .symbol,
+.ping-monitor .symbol[data-mark='outage'] {
+  border-radius: 0;
+  background:
+    linear-gradient(var(--mark), var(--mark)) center / 100% 2px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) center / 2px 100% no-repeat;
+  transform: rotate(45deg) scale(1.28);
+}
+.ping-monitor .bars .symbol[data-mark='missing'] {
+  background-color: color-mix(in srgb, var(--no-sample) 13%, transparent);
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--no-sample) 88%, transparent) 0 1.1px,
+    transparent 1.1px 3px
+  );
+  transform: none;
+}
+.color-vision-friendly .ping-monitor [data-mark='major'] .symbol,
+.color-vision-friendly .ping-monitor .symbol[data-mark='major'] {
+  outline: 1px solid var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--panel);
+}
+
+.ping-monitor .ping-plot {
+  position: relative;
+  height: var(--plot);
+  min-width: 0;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.ping-monitor .ping-plot.bars {
+  height: var(--bar-height);
+}
+/* The confirmed outage replaces the neutral well, not a latency reading.
+   Clip the 2px stroke at the well boundary for the classic 1px inset. */
+.ping-monitor .bars .outage-well {
+  fill: var(--outage);
+  stroke: color-mix(in srgb, var(--outage) 70%, transparent);
+  stroke-width: 2px;
+  opacity: 1;
+}
+/* Fill the measured part only. The well and independent loss markers keep
+   their own semantics, even when latency and loss occur in the same slot. */
+.ping-monitor .bars [data-latency='excellent'] {
+  fill: var(--ping-latency-excellent);
+}
+.ping-monitor .bars [data-latency='good'] {
+  fill: var(--ping-latency-good);
+}
+.ping-monitor .bars [data-latency='moderate'] {
+  fill: var(--ping-latency-moderate);
+}
+.ping-monitor .bars [data-latency='elevated'] {
+  fill: var(--ping-latency-elevated);
+}
+.ping-monitor .bars [data-latency='critical'] {
+  fill: var(--ping-critical);
+}
+.ping-monitor .ping-plot > * {
+  pointer-events: none;
+}
+.ping-monitor .ping-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ping-monitor .wave {
+  stroke: var(--wave);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.ping-monitor .ping-plot .symbol {
+  position: absolute;
+  width: min(2.7%, var(--diamond));
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  translate: -50% -50%;
+}
+.ping-monitor .bars .symbol {
+  width: min(3.1%, 6px);
+}
+/* The well starts at 13/43 of the plot. Keep the cross in the space above it. */
+.ping-monitor .bars .bar-outage {
+  position: absolute;
+  top: 15%;
+  translate: -50% -50%;
+  width: var(--bar-cross);
+  height: auto;
+  aspect-ratio: 1;
+  color: var(--mark);
+}
+.ping-monitor .timeline .trend-outage {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  width: calc(var(--diamond) + 3px);
+  height: auto;
+  aspect-ratio: 1;
+  color: var(--mark);
+}
+.ping-monitor .trend-gap-band {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  height: min(100%, 16px);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--no-sample) 11%, transparent);
+}
+.ping-monitor .ping-plot .trend-gap {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  width: 8px;
+  height: auto;
+  aspect-ratio: 1;
+  stroke: var(--no-sample);
+  stroke-width: 1.2;
+}
+.ping-monitor .ping-plot .trend-gap.selected {
+  stroke-width: 1.6;
+}
+.ping-monitor .cursor {
+  position: absolute;
+  inset-block: 0;
+  background-color: var(--selected);
+  border-radius: 3px;
+}
+.ping-monitor .cursor.over-outage {
+  background-color: transparent;
+}
+.ping-monitor .cursor::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-inline-start: 1px dashed var(--ink);
+}
+.ping-monitor .cursor.pinned {
+  box-shadow: inset 0 0 0 1px var(--wave);
+}
+.ping-monitor .time-footer {
+  padding-inline: var(--pad);
+}
+.ping-monitor .ticks {
+  display: grid;
+  grid-template-columns: 1fr 2fr 2fr 2fr 1fr;
+  min-height: var(--caption);
+  align-items: center;
+  text-align: center;
+  color: var(--quiet);
+  font-size: var(--small);
+}
+.ping-monitor .ticks span:first-child {
+  text-align: left;
+}
+.ping-monitor .ticks span:last-child {
+  text-align: right;
+}
+
+.ping-monitor .matrix {
+  --matrix-gap: min(1.85%, 10px);
+  --latency-base: max(64px, 15%);
+  --loss-width: max(52px, 12%);
+  --name-min: 0px;
+  --plot-ratio: 2.35;
+  --latency-min: max(4 * var(--small), 3.65 * var(--unit));
+
+  /* Solve the original name/plot split first, so the left edge never moves.
+     Only borrow from the latency column. Leave at least 27.4% at the right
+     for both right-aligned readings and their two leading gaps. */
+  --pair-width: calc(100% - var(--latency-base) - var(--loss-width) - 3 * var(--matrix-gap));
+  --name-width: max(var(--name-min), var(--pair-width) / (1 + var(--plot-ratio)));
+  --latency-width: max(
+    var(--latency-min),
+    var(--latency-base) - (var(--pair-width) - var(--name-width)) * 0.08,
+    27.4% - var(--loss-width) - 2 * var(--matrix-gap)
+  );
+  --matrix-grid: var(--name-width) minmax(0, 1fr) var(--latency-width) var(--loss-width);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ping-monitor .columns {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: var(--matrix-grid);
+  column-gap: var(--matrix-gap);
+  align-items: center;
+}
+/* If a platform font needs more room, reserve its actual intrinsic width
+   across all rows. Older engines use the shared conservative widths above. */
+@supports (grid-template-columns: subgrid) {
+  .ping-monitor .matrix {
+    column-gap: var(--matrix-gap);
+    grid-template-columns: var(--name-width) minmax(0, 1fr) minmax(max-content, var(--latency-width)) minmax(
+        max-content,
+        var(--loss-width)
+      );
+  }
+  .ping-monitor .columns {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+}
+.ping-monitor .matrix .lane {
+  min-height: var(--row-height);
+  border-bottom: 1px solid var(--edge);
+}
+.ping-monitor .matrix .line-title {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0;
+  width: 100%;
+  min-height: min(32px, var(--row-height) - 1px);
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ping-monitor .matrix .line-name {
+  grid-column: 2;
+}
+/* Keep the original two grid tracks, hit box and truncation width.
+   The label is positioned against the name track, not the status dot. */
+.ping-monitor .matrix .is-pending :is(.node-card-ping-status-dot, .line-name) {
+  position: relative;
+  top: -6px;
+}
+.ping-monitor .matrix .is-pending .line-state {
+  visibility: hidden;
+}
+/* Stale readings already reserve the lower track above 268px. Never
+   move that two-line title up a second time or shrink its touch area. */
+@container ping-card (width > 268px) {
+  .ping-monitor .matrix .is-pending:has(.line-state) :is(.node-card-ping-status-dot, .line-name) {
+    top: 1px;
+  }
+}
+.ping-monitor .event-wait {
+  position: absolute;
+  grid-column: 2 / 3;
+  inset-inline-start: 2px;
+  top: calc(50% + 1.5px);
+  width: 45px;
+  max-width: calc(100% - 2px);
+  border-radius: 4px;
+  font-size: 9.5px;
+  line-height: 13px;
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--wave) 12%, transparent);
+  pointer-events: none;
+}
+.ping-monitor[data-size='large'] .event-wait {
+  font-size: 10px;
+  line-height: 14px;
+}
+.ping-monitor[data-size='mini'] .event-wait {
+  font-size: 9px;
+  line-height: 12px;
+}
+@container ping-card (width <= 310px) {
+  .ping-monitor .matrix .event-wait {
+    font-size: 9px;
+    letter-spacing: -0.55px;
+  }
+}
+@container ping-card (width <= 268px) {
+  .ping-monitor[data-size='large'] .matrix .event-wait {
+    letter-spacing: -1px;
+  }
+}
+.ping-monitor .matrix .line-name:first-child,
+.ping-monitor .matrix .line-state {
+  grid-column: 1 / -1;
+}
+.ping-monitor .matrix .number {
+  min-width: 0;
+}
+.node-card-ping-line-tooltip {
+  max-height: min(100dvh - 16px, var(--reka-tooltip-content-available-height, 100vh));
+  overflow-y: auto;
+}
+.node-card-ping-line-tooltip .node-card-ping-task-tooltip-grid dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ping-monitor .columns .ticks {
+  grid-column: 2;
+  min-width: 0;
+  container: ping-axis / inline-size;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: min(10.5px, var(--small));
+  padding-top: 3px;
+}
+.ping-monitor .columns .ticks span:first-child {
+  justify-self: start;
+}
+.ping-monitor .columns .ticks span:nth-child(3) {
+  justify-self: center;
+}
+.ping-monitor .columns .ticks span:last-child {
+  justify-self: end;
+}
+.ping-monitor .columns .ticks :is(:nth-child(2), :nth-child(4)) {
+  display: none;
+}
+.ping-monitor .columns.captions span:nth-child(2) {
+  text-align: center;
+}
+.ping-monitor .columns.captions span:nth-child(n + 3),
+.ping-monitor .log-line > :nth-child(n + 3) {
+  text-align: right;
+}
+.ping-monitor .captions {
+  min-height: var(--caption);
+  color: var(--quiet);
+}
+.ping-monitor .captions > span {
+  font-size: var(--small);
+}
+.ping-monitor .ping-events {
+  display: grid;
+  gap: calc(var(--gap) * 0.5);
+  grid-template-rows: calc(var(--page) + 4px) calc(var(--caption) + 3 * var(--event-height));
+  grid-template-columns: minmax(0, 1fr);
+}
+.ping-monitor .report-title {
+  gap: var(--gap);
+}
+.ping-monitor .report-title .totals {
+  font-size: var(--small);
+  color: var(--quiet);
+}
+.ping-monitor .pager {
+  margin-inline-start: auto;
+  font-size: var(--small);
+}
+.ping-monitor .pager button {
+  width: var(--page);
+  height: var(--page);
+  justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+.ping-monitor .pager button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.ping-monitor .pager span {
+  min-width: 3.25em;
+  text-align: center;
+}
+.ping-monitor .log-grid {
+  display: grid;
+  grid-template-rows: var(--caption) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+}
+.ping-monitor .log-line {
+  display: grid;
+  grid-template-columns: minmax(8.5em, 1.45fr) minmax(0, 1fr) minmax(5.25em, 0.8fr) minmax(4.2em, 0.65fr);
+  gap: var(--gap);
+  text-align: left;
+  align-items: center;
+  padding-inline: 3px;
+}
+.ping-monitor button.log-line {
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+}
+.ping-monitor .log-line[data-mark='missing'] .symbol {
+  transform: none;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline: 0;
+  border-radius: 50%;
+  border: 1px solid var(--mark);
+  background: linear-gradient(var(--mark), var(--mark)) center / 60% 1px no-repeat;
+}
+.ping-monitor .log-line[data-mark='missing'] > :nth-child(n + 3) {
+  color: var(--mark);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ping-monitor .moment,
+.ping-monitor .empty-state {
+  color: var(--quiet);
+}
+.ping-monitor .empty-log {
+  display: grid;
+  place-items: center;
+}
+
+@container ping-card (max-width: 435px) {
+  .ping-monitor .matrix {
+    --latency-base: max(56px, 15%);
+    --loss-width: max(45px, 12%);
+    --latency-min: 44px;
+    --matrix-gap: 4px;
+  }
+  .ping-monitor .surface {
+    padding-inline: min(var(--pad), 9px);
+  }
+  .ping-monitor .timeline {
+    --pad: 9px;
+  }
+  .ping-monitor .timeline .number {
+    font-size: var(--unit);
+  }
+  .ping-monitor .columns,
+  .ping-monitor .log-line {
+    font-size: min(12px, var(--unit));
+  }
+  .ping-monitor .log-line {
+    column-gap: 4px;
+    padding-inline: 1px;
+  }
+  .ping-monitor .columns.captions > span,
+  .ping-monitor .log-line.captions > span {
+    font-size: min(11px, var(--small));
+  }
+  .ping-monitor .line-title,
+  .ping-monitor .moment {
+    column-gap: 4px;
+  }
+  .ping-monitor .loss-count span {
+    display: none;
+  }
+}
+@container ping-card (max-width: 366px) {
+  .ping-monitor .number,
+  .ping-monitor .timeline .number,
+  .ping-monitor .monitor-head,
+  .ping-monitor .columns .line-title,
+  .ping-monitor .log-line {
+    font-size: min(12px, var(--unit));
+    gap: 3px;
+  }
+  .ping-monitor .timeline {
+    --pad: 6px;
+  }
+  .ping-monitor .matrix {
+    --name-min: 50px;
+    --plot-ratio: 2.12;
+    --latency-base: 52px;
+    --loss-width: 43px;
+    --matrix-gap: 3px;
+  }
+  .ping-monitor .monitor-head,
+  .ping-monitor .monitor-legend {
+    gap: 4px;
+    font-size: 10.5px;
+  }
+  .ping-monitor .line-state {
+    font-size: 10px;
+  }
+  .ping-monitor .surface,
+  .ping-monitor .time-footer {
+    padding-inline: 6px;
+  }
+  .ping-monitor .ping-events {
+    grid-template-rows: 38px calc(var(--caption) + 3 * var(--event-height));
+  }
+  /* Override the shared flex row when the total and pager compete for
+     space. Keep the original 38px title track and button dimensions. */
+  .ping-monitor .report-title:has(.pager) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 0;
+  }
+  .ping-monitor .pager {
+    grid-area: 1 / 2 / 3;
+  }
+  .ping-monitor .totals {
+    grid-area: 2 / 1;
+  }
+  .ping-monitor .columns .ticks {
+    font-size: 9px;
+  }
+}
+@container ping-card (max-width: 310px) {
+  .ping-monitor .monitor-legend {
+    display: none;
+  }
+  .ping-monitor .matrix {
+    --name-min: 43px;
+    --plot-ratio: 2;
+    --latency-base: 46px;
+    --loss-width: 38px;
+    --matrix-gap: 2px;
+  }
+  .ping-monitor .columns .line-title,
+  .ping-monitor .columns .number,
+  .ping-monitor .timeline .number,
+  .ping-monitor .log-line,
+  .ping-monitor .columns {
+    font-size: 10.5px;
+  }
+  .ping-monitor .timeline .line-title {
+    font-size: 11px;
+  }
+}
+@container ping-card (max-width: 268px) {
+  .ping-monitor .report-title .totals {
+    font-size: 10px;
+  }
+  .ping-monitor .columns.captions > span {
+    font-size: 10px;
+  }
+  .ping-monitor .line-state {
+    display: none;
+  }
+  .ping-monitor .log-line {
+    grid-template-columns: 8.1em minmax(0, 1fr) 4.6em 4em;
+    gap: 2px;
+    font-size: 10px;
+  }
+}
+.ping-monitor .timeline .number {
+  gap: 5px;
+}
+/* Stagger, never move the midpoint off its actual time coordinate. */
+@container ping-axis (max-width: 148px) {
+  .ping-monitor .columns .ticks.with-seconds span:nth-child(3) {
+    margin-top: 1.25em;
+  }
+  .ping-monitor .columns .ticks.with-seconds span {
+    align-self: start;
+  }
+}
+@container ping-axis (max-width: 88px) {
+  .ping-monitor .columns .ticks span {
+    align-self: start;
+  }
+  .ping-monitor .columns .ticks span:nth-child(3) {
+    margin-top: 1.25em;
+  }
+}

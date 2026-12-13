@@ -1327,10 +1327,15 @@ export async function installKomariFixture(page: Page, options: VisualFixtureOpt
     themeSaveCount += 1
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'success', message: 'ok' }) })
   })
-  await page.route('https://ipwho.is/', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ success: true, ip: '2001:db8::25', city: 'Tokyo', region: 'Tokyo', country: 'Japan', connection: { org: 'Example Networks' } }),
-  }))
+  // Never resolve the test runner's public addresses in a visual fixture.
+  for (const pattern of [
+    'https://api-ipv4.ip.sb/**',
+    'https://api-ipv6.ip.sb/**',
+    'https://api.ipify.org/**',
+    'https://api6.ipify.org/**',
+    'https://ipnet.coffee/**',
+  ])
+    await page.route(pattern, route => route.fulfill({ json: {} }))
 
   return {
     setClientMetadata: (index, patch) => {

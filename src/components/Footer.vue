@@ -26,8 +26,8 @@ const themeBuildDetails = `v${buildVersion} · ${themeMaintainer}`
 </script>
 
 <template>
-  <footer class="w-full max-w-[1280px] mx-auto p-4">
-    <div class="flex w-full flex-row justify-between gap-4 text-xs text-muted-foreground">
+  <footer class="@container w-full max-w-[1280px] mx-auto p-4">
+    <div class="flex w-full flex-row justify-between gap-4 text-xs text-muted-foreground @max-[14rem]:flex-col @max-[14rem]:gap-1">
       <div class="flex gap-1 items-center">
         Powered by
         <DataTooltip

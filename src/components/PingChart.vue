@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ChartRead } from '@/services/pingChartTail.service'
 import type { ChartTuple } from '@/utils/pingChartProjection'
 import type { PingTimeWindow } from '@/utils/pingTime'
 import type { MetricSeries, PingMetricTaskStats, PingRecord, PingTaskInfo } from '@/utils/rpc'
@@ -16,10 +17,11 @@ import { useChartTheme } from '@/composables/useChartTheme'
 import { usePingTooltipTouch } from '@/composables/usePingTooltipTouch'
 import { CACHE_CONFIG } from '@/constants/cache'
 import { PING_RECORD_MAX_COUNT } from '@/constants/load'
+import { pingCardIcons } from '@/constants/pingCardIcons'
 import { getAuthSessionRevision } from '@/services/auth.service'
 import { loadPingRecordsWithTasks } from '@/services/history.service'
 import { loadPingMetricStats, loadPublicPingTasks } from '@/services/metrics.service'
-import { readChartMetricWindow, restoreMissingChartRows } from '@/services/pingChartTail.service'
+import { createChartRead, readChartMetricWindow, restoreMissingChartRows } from '@/services/pingChartTail.service'
 import { loadPingMetricCoverage } from '@/services/pingMetricCoverage.service'
 import { useAppStore } from '@/stores/app'
 import { ACCESSIBLE_LINE_TYPES, getChartSeriesPalette } from '@/utils/chartPalette'
@@ -37,6 +39,7 @@ import '@/utils/echarts' // 共享 ECharts 配置
 const props = defineProps<{
   uuid: string
   lossHistory?: boolean
+  initialTaskId?: number
 }>()
 
 const appStore = useAppStore()
@@ -173,6 +176,7 @@ const remoteData = shallowRef<PingChartRecord[]>([])
 const tasks = shallowRef<PingChartTaskInfo[]>([])
 const activeTimeWindow = shallowRef<PingTimeWindow | null>(null)
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref<string | null>(null)
 const legacyCustomRangeFallback = ref(false)
 
@@ -304,8 +308,9 @@ async function loadChartWindow(
   window: PingTimeWindow,
   legacyHours: number,
   custom: boolean,
-  current: () => boolean,
+  scope: ChartRead,
 ) {
+  const { current } = scope
   const range = { start: new Date(window.start).toISOString(), end: new Date(window.end).toISOString() }
   const params = {
     entity_id: nodeUuid,
@@ -317,10 +322,10 @@ async function loadChartWindow(
     aggregation: 'avg',
   }
   let legacy: Awaited<ReturnType<typeof loadPingRecordsWithTasks>> | undefined
-  const readLegacy = async () => legacy ??= await loadPingRecordsWithTasks(legacyHours, PING_RECORD_MAX_COUNT, nodeUuid)
+  const readLegacy = async () => legacy ??= await loadPingRecordsWithTasks(legacyHours, PING_RECORD_MAX_COUNT, nodeUuid, scope.suffix)
   let directory: PingTaskInfo[]
   try {
-    directory = assignedChartTasks(await loadPublicPingTasks(), nodeUuid)
+    directory = assignedChartTasks(await loadPublicPingTasks(scope), nodeUuid)
   }
   catch (error) {
     // Old servers without this method may return their current, UUID-filtered
@@ -337,22 +342,33 @@ async function loadChartWindow(
   if (!current() || !ids.size)
     return empty
   let denied = false
+  function onFailure(error: unknown): never {
+    if (current() && pingReadDenied(error)) {
+      denied = true
+      clearProtectedChart()
+    }
+    throw error
+  }
   const [stats, coverage] = await Promise.allSettled([
-    loadPingMetricStats({ entity_id: nodeUuid, ...range, max_points: PING_RECORD_MAX_COUNT }).catch((error: unknown) => {
-      denied = pingReadDenied(error)
-      throw error
-    }),
+    loadPingMetricStats({ entity_id: nodeUuid, ...range, max_points: PING_RECORD_MAX_COUNT }, scope).catch(onFailure),
     loadPingMetricCoverage(params, (query) => {
       if (!current() || denied)
         throw new Error('Ping 请求上下文已变更')
-      return readChartMetricWindow(query, query.start === params.start ? 'window' : 'supplement')
-    }),
+      return readChartMetricWindow(query, query.start === params.start ? 'window' : 'supplement', scope)
+    }, scope).catch(onFailure),
   ])
   if (!current())
     return empty
   for (const result of [stats, coverage]) {
     if (result.status === 'rejected' && pingReadDenied(result.reason))
       throw result.reason
+  }
+  // Unsupported methods on older servers still take the legacy path.
+  if (scope.suffix) {
+    for (const result of [stats, coverage]) {
+      if (result.status === 'rejected' && !(result.reason instanceof RpcError && result.reason.code === -32601))
+        throw result.reason
+    }
   }
   const summaries = new Map<number, PingChartTaskInfo>()
   if (stats.status === 'fulfilled') {
@@ -366,8 +382,10 @@ async function loadChartWindow(
     ? buildMetricRecords(coverage.value.response.series, nodeUuid, window).records.filter(record => ids.has(record.task_id))
     : []
   if (coverage.status === 'fulfilled') {
-    records = await restoreMissingChartRows(records, ids, params, (response, start, end) => buildMetricRecords(mergePingMetricCoverageResponses([response]).series, nodeUuid, { ...window, start, end }).records, current)
+    records = await restoreMissingChartRows(records, ids, params, (response, start, end) => buildMetricRecords(mergePingMetricCoverageResponses([response]).series, nodeUuid, { ...window, start, end }).records, scope)
   }
+  if (!current())
+    return empty
   const useLegacy = !records.some(record => record.finalized)
   if (useLegacy) {
     const scoped = await readLegacy()
@@ -404,16 +422,62 @@ async function loadChartWindow(
 
 // ==================== 数据获取 ====================
 
-async function fetchRecords() {
+const colorSlots = new Map<number, number>()
+
+function clearProtectedChart() {
+  clearChartHover()
+  activeTimeWindow.value = null
+  remoteData.value = []
+  tasks.value = []
+  colorSlots.clear()
+  hiddenInLegend.value = new Set()
+  selectedTaskIds.value = []
+  selectionAvailableTaskIds = null
+  followAllTasks = true
+  activeTaskTooltipId.value = null
+  smoothInfoTooltipOpen.value = false
+}
+
+// A directory may be reordered during refresh. Keep survivors in place and
+// assign new tasks free palette slots even when another task was removed.
+function acceptInventory(incoming: PingChartTaskInfo[], manual: boolean) {
+  const order = new Map(tasks.value.map((task, index) => [task.id, index]))
+  if (manual)
+    incoming.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size))
+  const ids = new Set(incoming.map(task => task.id))
+  for (const id of colorSlots.keys()) {
+    if (!manual || !ids.has(id))
+      colorSlots.delete(id)
+  }
+  const used = new Set(colorSlots.values())
+  let slot = 0
+  for (const task of incoming) {
+    if (colorSlots.has(task.id))
+      continue
+    while (used.has(slot))
+      slot++
+    colorSlots.set(task.id, slot++)
+  }
+  tasks.value = incoming
+}
+
+async function fetchRecords(manual = false) {
+  if (manual && (loading.value || refreshing.value))
+    return
   clearChartHover()
   const sequence = ++fetchRecordsSequence
   const requestedUuid = props.uuid
   const revision = getAuthSessionRevision()
-  const current = () => sequence === fetchRecordsSequence && requestedUuid === props.uuid && revision === getAuthSessionRevision()
+  const view = selectedView.value
+  const current = () => sequence === fetchRecordsSequence && requestedUuid === props.uuid
+    && view === selectedView.value && revision === getAuthSessionRevision()
+  refreshing.value = false
+  loading.value = false
   if (!requestedUuid)
     return
 
-  if (isCustomRange.value && !customRange.value) {
+  const applied = manual ? appliedCustomRange.value : customRange.value
+  if (isCustomRange.value && !applied) {
     remoteData.value = []
     tasks.value = []
     error.value = customRangeError.value || '请选择有效的自定义时间范围'
@@ -422,7 +486,7 @@ async function fetchRecords() {
     return
   }
 
-  appliedCustomRange.value = isCustomRange.value ? customRange.value : null
+  appliedCustomRange.value = isCustomRange.value ? applied : null
   const requestedWindow = getPingChartTimeWindow()
   if (!requestedWindow) {
     remoteData.value = []
@@ -433,8 +497,10 @@ async function fetchRecords() {
     return
   }
 
-  loading.value = true
+  refreshing.value = manual
+  loading.value = !manual
   error.value = null
+  const scope = createChartRead(current, manual)
 
   try {
     const range = appliedCustomRange.value
@@ -444,20 +510,28 @@ async function fetchRecords() {
           Math.max(range.hours, Math.ceil(dayjs().diff(range.start, 'hour', true))),
         )
       : selectedHours.value
-    const result = await loadChartWindow(requestedUuid, requestedWindow, legacyHours, isCustomRange.value, current)
+    const result = await loadChartWindow(requestedUuid, requestedWindow, legacyHours, isCustomRange.value, scope)
     if (!current())
       return
+    scope.commit()
     legacyCustomRangeFallback.value = result.legacy && isCustomRange.value
     activeTimeWindow.value = requestedWindow
     remoteData.value = result.records.sort((a, b) => (parsePingTimestampMs(a.time) ?? 0) - (parsePingTimestampMs(b.time) ?? 0))
-    tasks.value = result.tasks
+    acceptInventory(result.tasks, manual)
 
     const availableIds = tasks.value.map(t => t.id)
     if (selectionAvailableTaskIds === null || availableIds.join(',') !== selectionAvailableTaskIds.join(',')) {
-      const retainedIds = selectedTaskIds.value.filter(id => availableIds.includes(id))
-      selectedTaskIds.value = selectionAvailableTaskIds === null || followAllTasks
-        ? availableIds
-        : retainedIds
+      // Only an event-table name supplies an initial selection. Later refreshes respect user choices.
+      const initial = props.initialTaskId
+      if (selectionAvailableTaskIds === null && initial !== undefined && availableIds.includes(initial)) {
+        selectedTaskIds.value = [initial]
+        followAllTasks = false
+      }
+      else {
+        selectedTaskIds.value = selectionAvailableTaskIds === null || followAllTasks
+          ? availableIds
+          : selectedTaskIds.value.filter(id => availableIds.includes(id))
+      }
       selectionAvailableTaskIds = availableIds
     }
   }
@@ -465,6 +539,12 @@ async function fetchRecords() {
     if (!current())
       return
 
+    if (manual && !pingReadDenied(err)) {
+      window.$message?.error('刷新失败，请重试')
+      return
+    }
+    if (pingReadDenied(err))
+      clearProtectedChart()
     activeTimeWindow.value = requestedWindow
     error.value = err instanceof Error ? err.message : '获取数据失败'
     legacyCustomRangeFallback.value = false
@@ -472,8 +552,10 @@ async function fetchRecords() {
     tasks.value = []
   }
   finally {
-    if (sequence === fetchRecordsSequence)
+    if (sequence === fetchRecordsSequence) {
+      refreshing.value = false
       loading.value = false
+    }
   }
 }
 
@@ -550,9 +632,9 @@ const showDateInAxis = computed(() => selectedHours.value >= 24)
 
 // ==================== 任务选择 ====================
 
-// 获取任务颜色（根据任务在完整列表中的索引）
+// 手动刷新按任务 ID 保留色位，颜色仍跟随配色设置。
 function getTaskColor(taskId: number): string {
-  const taskIndex = tasks.value.findIndex(t => t.id === taskId)
+  const taskIndex = colorSlots.get(taskId) ?? 0
   const safeIndex = Math.max(0, taskIndex % chartColors.length)
   return chartColors[safeIndex]!
 }
@@ -573,12 +655,11 @@ const latestValues = computed(() => {
     }
   }
 
-  return tasks.value.map((task, idx) => {
-    const safeIdx = Math.max(0, idx % chartColors.length)
+  return tasks.value.map((task) => {
     return {
       ...task,
       latestValue: latestMap.get(task.id) ?? null,
-      color: chartColors[safeIdx]!,
+      color: getTaskColor(task.id),
     }
   })
 })
@@ -726,19 +807,12 @@ const latencyChartOption = computed(() => {
   })
 
   // 颜色映射表（用于 Tooltip）
-  const colorMap = new Map<number, string>()
-  tasks.value.forEach((task, idx) => {
-    const safeIdx = Math.max(0, idx % chartColors.length)
-    colorMap.set(task.id, chartColors[safeIdx]!)
-  })
+  const colorMap = new Map(tasks.value.map(task => [task.id, getTaskColor(task.id)]))
 
   return {
     animation: false,
     // 全局颜色设置（用于图例等）
-    color: tasks.value.map((_, idx) => {
-      const safeIdx = Math.max(0, idx % chartColors.length)
-      return chartColors[safeIdx]!
-    }),
+    color: tasks.value.map(task => getTaskColor(task.id)),
     tooltip: {
       ...baseTooltipConfig.value,
       formatter: (params: unknown) => {
@@ -901,16 +975,8 @@ watch(selectedView, () => {
 })
 
 watch([() => props.uuid, getAuthSessionRevision], () => {
-  clearChartHover()
+  clearProtectedChart()
   showLoss.value = true
-  hiddenInLegend.value = new Set()
-  remoteData.value = []
-  tasks.value = []
-  selectedTaskIds.value = []
-  selectionAvailableTaskIds = null
-  followAllTasks = true
-  activeTaskTooltipId.value = null
-  smoothInfoTooltipOpen.value = false
   fetchRecords()
 })
 
@@ -999,7 +1065,7 @@ onBeforeUnmount(() => {
             variant="outline"
             :disabled="!customRange"
             class="h-8 text-xs"
-            @click="fetchRecords"
+            @click="fetchRecords()"
           >
             应用
           </Button>
@@ -1113,17 +1179,13 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="opacity-60">·</span>
                 <span title="丢包率">{{ task.lossAvailable === false ? '-' : `${task.loss.toFixed(2)}%${task.loss_approximate ? '≈' : ''}` }}</span>
-                <template v-if="task.p99_p50_ratio !== undefined">
-                  <span class="opacity-60">·</span>
-                  <span title="波动率">{{ task.p99_p50_ratio.toFixed(2) }}</span>
-                </template>
               </div>
             </div>
           </div>
         </div>
 
         <TooltipProvider>
-          <div class="flex flex-wrap items-center gap-2 py-2">
+          <div class="ping-chart-tools flex flex-wrap items-center gap-2 py-2">
             <Button
               type="button"
               variant="outline"
@@ -1167,6 +1229,20 @@ onBeforeUnmount(() => {
                 <span>仅平滑真实采样点；不填补缺失或待采样数据。</span>
               </TooltipContent>
             </Tooltip>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="ping-refresh h-8 text-xs"
+              :disabled="loading || refreshing"
+              :aria-busy="refreshing"
+              aria-label="刷新"
+              title="刷新"
+              @click="fetchRecords(true)"
+            >
+              <Icon :icon="pingCardIcons.refresh" class="size-3.5" :class="refreshing && 'motion-safe:animate-spin'" aria-hidden="true" />
+              <span>刷新</span>
+            </Button>
           </div>
         </TooltipProvider>
 
@@ -1181,6 +1257,31 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.ping-chart-tools {
+  container: ping-tools / inline-size;
+}
+
+.ping-refresh {
+  margin-inline-start: auto;
+}
+
+@container ping-tools (width < 20rem) {
+  .ping-refresh {
+    inline-size: 2rem;
+    padding-inline: 0;
+  }
+
+  .ping-refresh span {
+    display: none;
+  }
+}
+
+@container ping-tools (width < 17rem) {
+  .ping-chart-tools > button[aria-pressed] {
+    padding-inline: 0.375rem;
+  }
+}
+
 .ping-chart-host {
   container-type: inline-size;
 }

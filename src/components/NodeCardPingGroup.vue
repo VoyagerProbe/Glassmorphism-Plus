@@ -1,26 +1,33 @@
 <script setup lang="ts">
+import type { PingLane } from '@/utils/nodeCardPingModes'
 import { computed } from 'vue'
+import NodeCardPingModes from '@/components/NodeCardPingModes.vue'
 import NodeCardPingTaskStrip from '@/components/NodeCardPingTaskStrip.vue'
 import PingMetricMarker from '@/components/PingMetricMarker.vue'
 import { useNodeCardPingTaskCatalog } from '@/composables/useNodeCardPingTaskCatalog'
 import { useNodeMultiPingStats } from '@/composables/useNodeMultiPingStats'
+import { CACHE_CONFIG } from '@/constants/cache'
+import { getAuthSessionRevision } from '@/services/auth.service'
 import { useAppStore } from '@/stores/app'
 import { resolveNodeCardPingDisplay } from '@/utils/nodeCardPingConfig'
+import { parsePingTimestampMs } from '@/utils/pingTime'
 
 const props = defineProps<{
   nodeUuid: string
   nodeName: string
+  nodeCreatedAt?: string
   size: 'mini' | 'compact' | 'comfortable' | 'large'
   online: boolean
   enabled: boolean
 }>()
 
 const emit = defineEmits<{
-  click: []
+  click: [taskId?: number]
 }>()
 
 const appStore = useAppStore()
 const catalog = useNodeCardPingTaskCatalog()
+const eventSession = computed(() => appStore.nodeCardPingDisplayMode === 'events' ? getAuthSessionRevision() : undefined)
 const resolution = computed(() => resolveNodeCardPingDisplay(
   appStore.nodeCardMultiPingRuntimeConfig,
   props.nodeUuid,
@@ -37,6 +44,10 @@ const { snapshotsByTaskId } = useNodeMultiPingStats(
   effectiveTasks,
   {
     enabled: () => props.enabled && catalog.loaded.value,
+    bucketCount: () => appStore.nodeCardPingDisplayMode === 'timeline'
+      ? CACHE_CONFIG.nodePingSummary.trendBucketCount
+      : undefined,
+    eventSession,
     retainSnapshotWhenDisabled: true,
   },
 )
@@ -61,6 +72,32 @@ const placeholderCount = computed(() => catalog.loaded.value || catalog.error.va
   : Math.max(1, configuredCount.value))
 const placeholderBars = Array.from({ length: 20 }, (_, index) => index)
 
+// Retained snapshots may outlive an inactive card. Never join by name or slot.
+const lanes = computed<PingLane[]>(() => displaySlots.value.map(({ task, slotIndex, taskId, reason }) => {
+  if (!task || placeholderCount.value || catalog.error.value) {
+    const unavailable = placeholderCount.value ? '加载中' : reason
+    // Only resolved, intentionally unused slots can be omitted. A task
+    // assigned to other nodes in a partial global group isn't expected here.
+    const vacant = !placeholderCount.value && !catalog.error.value
+      && (taskId === null || (resolution.value.coverage === 'partial'
+        && resolution.value.unassignedTaskIds.includes(taskId)))
+    return { key: `empty:${slotIndex}:${taskId}`, name: unavailable, unavailable, vacant }
+  }
+  const snapshot = snapshotsByTaskId.value.get(String(task.id))
+  return {
+    key: String(task.id),
+    nodeUuid: resolution.value.nodeUuid,
+    createdAt: parsePingTimestampMs(props.nodeCreatedAt),
+    eventSession: eventSession.value,
+    intervalSeconds: task.interval,
+    name: task.name || `Ping ${task.id}`,
+    taskId: task.id,
+    snapshot: snapshot?.nodeUuid === resolution.value.nodeUuid && snapshot.taskId === String(task.id)
+      ? snapshot
+      : undefined,
+  }
+}))
+
 function handleUnavailableSlotClick(): void {
   if (catalog.error.value) {
     void catalog.retry()
@@ -77,7 +114,17 @@ function handleUnavailableSlotClick(): void {
     :data-node-ping-display-count="configuredCount"
     :data-node-ping-coverage="resolution.coverage"
   >
-    <div v-if="placeholderCount" class="grid gap-1.5" aria-label="正在加载探测任务">
+    <NodeCardPingModes
+      v-if="appStore.nodeCardPingDisplayMode !== 'classic'"
+      :mode="appStore.nodeCardPingDisplayMode"
+      :node-uuid="nodeUuid"
+      :lanes="lanes"
+      :size="size"
+      :online="online"
+      @open="emit('click', $event)"
+      @unavailable="handleUnavailableSlotClick"
+    />
+    <div v-else-if="placeholderCount" class="grid gap-1.5" aria-label="正在加载探测任务">
       <div
         v-for="slot in placeholderCount"
         :key="slot"

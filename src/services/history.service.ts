@@ -167,11 +167,11 @@ export async function loadPingRecords(hours: number, maxCount?: number, uuid?: s
   )
 }
 
-export async function loadPingRecordsWithTasks(hours: number, maxCount?: number, uuid?: string): Promise<{ records: PingRecord[], tasks: PingTaskInfo[], hasTaskDirectory: boolean }> {
+export async function loadPingRecordsWithTasks(hours: number, maxCount?: number, uuid?: string, requestSuffix = ''): Promise<{ records: PingRecord[], tasks: PingTaskInfo[], hasTaskDirectory: boolean }> {
   const safeHours = normalizeHours(hours)
   const safeMaxCount = normalizeMaxCount(maxCount)
   return requestManager.run(
-    `${getPingRecordsRequestKey(safeHours, safeMaxCount, uuid)}:tasks`,
+    `${getPingRecordsRequestKey(safeHours, safeMaxCount, uuid)}:tasks${requestSuffix}`,
     async (signal) => {
       const result = await getSharedRpc().getPingRecords(undefined, safeHours, safeMaxCount, signal, uuid)
       return {

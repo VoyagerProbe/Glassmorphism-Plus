@@ -118,7 +118,7 @@ const sitename = computed(() => appStore.siteName)
         </h3>
       </div>
       <TooltipProvider :delay-duration="200">
-        <div class="ml-1 flex shrink-0 items-center gap-0.5 sm:gap-2" data-testid="header-actions">
+        <div class="header-actions ml-1 flex shrink-0 items-center gap-0.5 sm:gap-2" data-testid="header-actions">
           <div
             class="inline-flex shrink-0 items-center rounded-lg bg-background/35 p-0.5 ring-1 ring-border/40"
             role="group"
@@ -172,6 +172,12 @@ const sitename = computed(() => appStore.siteName)
 </template>
 
 <style scoped>
+@media (width <= 480px) {
+  .header-actions :deep(button) {
+    max-width: 32px;
+    max-height: 32px;
+  }
+}
 .palette-entry-safe {
   background: #f4f4f5 !important;
   color: #18181b !important;

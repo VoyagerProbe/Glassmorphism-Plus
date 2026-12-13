@@ -3,7 +3,7 @@ import type { CSSProperties } from 'vue'
 import type { NodeData } from '@/stores/nodes'
 import { Icon } from '@iconify/vue'
 import { useVirtualList } from '@vueuse/core'
-import { computed, ref, TransitionGroup, watch } from 'vue'
+import { computed, toRef, TransitionGroup } from 'vue'
 import NodePingListCell from '@/components/NodePingListCell.vue'
 import TrafficProgress from '@/components/TrafficProgress.vue'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +14,7 @@ import { UI_CONFIG } from '@/constants/ui'
 import { useAppStore } from '@/stores/app'
 import { formatCityNameZh } from '@/utils/cityNameHelper'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatDateTime, formatUptimeWithFormat, getStatus } from '@/utils/helper'
-import { getRealtimeTotalSpeed, getTrafficUsed, getTrafficUsedPercentage, hasTrafficLimit } from '@/utils/nodeMetricsHelper'
+import { getTrafficUsed, getTrafficUsedPercentage, hasTrafficLimit } from '@/utils/nodeMetricsHelper'
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
 import { getRegionCode, getRegionDisplayName } from '@/utils/regionHelper'
 import { formatPriceWithCycle, getDaysUntilExpired, getExpireStatus, parseTags } from '@/utils/tagHelper'
@@ -40,7 +40,6 @@ interface NodeMetadataItem {
 const props = defineProps<{
   nodes: NodeData[]
   transitionKey?: string
-  sortResetKey?: string
   pingEnabled: boolean
 }>()
 
@@ -88,16 +87,8 @@ const { getNodeProviderMetadata } = useNodeProviderMetadata({
   geoPermission: 'providerGeoLookup',
 })
 
-const sortKey = ref<string>('')
-const sortDir = ref<1 | -1>(1)
-
-watch(
-  () => props.sortResetKey,
-  () => {
-    sortKey.value = ''
-    sortDir.value = 1
-  },
-)
+const sortKey = defineModel<string>('sortKey', { required: true })
+const sortDir = defineModel<1 | -1>('sortDir', { required: true })
 
 function handleSort(col: ColumnConfig) {
   if (!col.sortable)
@@ -111,41 +102,7 @@ function handleSort(col: ColumnConfig) {
   }
 }
 
-const sortedNodes = computed(() => {
-  const nodes = [...props.nodes]
-  const key = sortKey.value
-  const dir = sortDir.value
-  if (!key)
-    return nodes
-  return nodes.sort((a, b) => {
-    switch (key) {
-      case 'status': return dir * ((a.online ? 1 : 0) - (b.online ? 1 : 0))
-      case 'region': {
-        const va = (a.region || '').toLowerCase()
-        const vb = (b.region || '').toLowerCase()
-        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
-      }
-      case 'name': {
-        const va = (a.name || '').toLowerCase()
-        const vb = (b.name || '').toLowerCase()
-        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
-      }
-      case 'uptime': return dir * ((a.uptime ?? 0) - (b.uptime ?? 0))
-      case 'os': {
-        const va = (a.os || '').toLowerCase()
-        const vb = (b.os || '').toLowerCase()
-        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
-      }
-      case 'cpu': return dir * ((a.cpu ?? 0) - (b.cpu ?? 0))
-      case 'mem': return dir * ((a.ram ?? 0) / (a.mem_total || 1) - (b.ram ?? 0) / (b.mem_total || 1))
-      case 'disk': return dir * ((a.disk ?? 0) / (a.disk_total || 1) - (b.disk ?? 0) / (b.disk_total || 1))
-      case 'traffic':
-      case 'rate':
-        return dir * (getRealtimeTotalSpeed(a) - getRealtimeTotalSpeed(b))
-      default: return 0
-    }
-  })
-})
+const sortedNodes = toRef(props, 'nodes')
 
 const VIRTUAL_LIST_THRESHOLD = UI_CONFIG.virtualList.nodeThreshold
 const VIRTUAL_ROW_HEIGHT = UI_CONFIG.virtualList.nodeRowHeight

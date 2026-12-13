@@ -1,8 +1,9 @@
+import type { PingReadScope } from '@/services/metrics.service'
 import type { MetricQueryParams, MetricQueryResponse } from '@/utils/rpc'
 import { CACHE_CONFIG } from '@/constants/cache'
 import { TIME_MS } from '@/constants/time'
 import { SharedCache } from '@/services/cache.service'
-import { queryMetrics } from '@/services/metrics.service'
+import { queryMetrics, stagePingWrite } from '@/services/metrics.service'
 import { pingReadDenied } from '@/utils/pingChartDirectory'
 import {
   getPingMetricResponseIntervalSeconds,
@@ -108,6 +109,7 @@ function describeRequest(
 export async function loadPingMetricCoverage(
   params: MetricQueryParams,
   query: PingMetricCoverageQuery = queryMetrics,
+  scope?: PingReadScope,
 ): Promise<PingMetricCoverageResult> {
   const window = metricQueryWindow(params)
   const fullResponse = await query(params)
@@ -141,7 +143,7 @@ export async function loadPingMetricCoverage(
       probeResponse = await query(probeParams)
     }
     catch (error) {
-      if (pingReadDenied(error))
+      if (scope?.suffix || pingReadDenied(error))
         throw error
       break
     }
@@ -152,10 +154,8 @@ export async function loadPingMetricCoverage(
     const isFiner = probeInterval !== null
       && (fullInterval === null || probeInterval < fullInterval)
     if (isFiner) {
-      capabilityCache.set(profileKey, {
-        windowHours: probeHours,
-        intervalSeconds: probeInterval,
-      })
+      const hint = { windowHours: probeHours, intervalSeconds: probeInterval }
+      stagePingWrite(scope, () => capabilityCache.set(profileKey, hint))
       responses.push(probeResponse)
       break
     }
