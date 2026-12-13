@@ -26,25 +26,29 @@
 ## 🚦 项目状态
 
 | 项目               | 当前状态                                                                                                                                                 |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 本轮发行基线       | **v3.0.3（正式发布）**                                                                                                                                   |
-| Latest             | [v3.0.3](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3)                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 当前 Plus 版本     | **v3.1.0（正式发布）**                                                                                                                                   |
+| Latest             | [v3.1.0](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)                                                                         |
 | 上游同步基线       | [sanrokamlan Glassmorphism v3.3.7](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases/tag/v3.3.7)                                   |
 | 当前维护者         | [VoyagerProbe](https://github.com/VoyagerProbe)                                                                                                          |
 | 适用平台           | [Komari Monitor](https://github.com/komari-monitor/komari)                                                                                               |
-| 已验证 Komari 版本 | **1.6.0、1.5.1、1.5.0-fix1、1.5.0、1.4.3**（平台与范围见下文；不是全部设备保证）                                                                         |
+| 已验证 Komari 版本 | **1.6.0、1.5.1、1.5.0-fix1、1.5.0、1.4.3**（具体平台与验证范围见下文）                                                                                   |
 | 技术栈             | Vue 3、TypeScript、Vite 7、Tailwind CSS 4、Pinia、ECharts、Bun                                                                                           |
-| 源码发布           | GitHub `main` 与 [v3.0.3 Release](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3)                                                |
-| 客户安装包         | [Glassmorphism-Plus-release-3.0.3.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.0.3/Glassmorphism-Plus-release-3.0.3.zip) |
+| 源码发布           | GitHub `main` 与 [v3.1.0 Release](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)                                                |
+| 客户安装包         | [Glassmorphism-Plus-release-3.1.0.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.0/Glassmorphism-Plus-release-3.1.0.zip) |
 
-Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题，Plus 使用自己的版本体系；上游 v3.3.7 仅代表当前同步基线，并非 Plus 的版本号。同步来源、选择性合并和署名详见 [UPSTREAM.md](UPSTREAM.md)。
+Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题。Plus 使用自己的版本体系，上游 v3.3.7 代表当前同步基线。同步来源、选择性合并和署名详见 [UPSTREAM.md](./UPSTREAM.md)。
 
-> **v3.1.0 本地试装候选（未发布）**：本分支包含新的首页 Ping 展示模式、图表刷新和访客网络功能，详见 [更新记录](CHANGELOG.md)。当前正式安装包仍为 v3.0.3。
+### ✨ 最新版本 · v3.1.0
 
-### ✨ 最新版本 · v3.0.3
+- **首页 Ping 展示升级**：新增「延迟趋势」与「事件表」两种展示模式，保留传统模式。管理员可设置全站默认展示方式，访客可在首页工具栏直接切换。
+- **延迟趋势与事件记录**：支持近 1 小时的延迟曲线、异常记录汇总、分页查看、指定时段定位及多线路联动。
+- **采样状态优化**：每条线路独立显示「等待采样」，保留已有正常结果和历史异常记录，通过不同颜色及图形区分部分丢包、不可达和无采样状态。
+- **Ping 图表手动刷新**：首页延迟 / 丢包预览弹窗与节点详情页新增手动刷新功能，优化任务摘要及图表交互。
+- **访客网络与 IP 纯净度**：新增独立的访客网络入口，支持 IPv4、IPv6、归属地、运营商、ASN、网络类型及 IP 纯净度评分。
+- **界面与移动端优化**：改进延迟及丢包率的自适应排版，在极窄屏幕上用时钟提示等待采样，兼顾四档卡片密度，修复长 IPv6 地址重叠及部分状态文字受到挤压的问题。
 
-- 首页 Ping 任务摘要用蓝色波形表示延迟、紫色柱状图表示丢包，与下方两条轨道的图标一致。数值、单位、读屏标签和信息入口保持不变。
-- 修复部分任务名称首字母显示不完整的问题。名称较长时仍从末尾省略。
+[查看完整更新内容 →](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)
 
 ---
 
@@ -76,12 +80,16 @@ _以上为已公开的旧版预览，不包含 v3.0.0 配色中心；点击图�
 保留原版 Glassmorphism 的玻璃拟态界面与节点展示能力，重点增强每节点 Ping 任务配置、三网监控和日常浏览体验。
 
 - **节点监控**：支持卡片与列表视图，查看 CPU、内存、磁盘、流量及运行状态；提供多尺寸卡片、分组、搜索与收藏。
-- **延迟与丢包**：每台节点可独立选择已分配的 Ping 任务；支持单任务或三网监控，并分别展示延迟与丢包趋势，区分等待采样、无采样和探测不可达。
+- **延迟与丢包**：按节点绑定一条或三条线路。传统模式保留双排色块；延迟趋势按 2 分钟展示 30 个时段，可定位最近两条异常；事件表按 3 分钟展示 20 个时段，集中列出异常记录，每页三条。
+- **展示方式**：管理员在「05 · 节点卡片、列表与快捷控制」的「首页延迟与丢包展示模式」设置默认值，初始为传统。访客在首页工具栏切换，选择只在当前标签页内保留，不改动全站配置、任务绑定或采样频率。
 - **统一任务管理**：在“延迟监测中心”查看任务覆盖情况，支持全局默认、单节点配置和多节点批量配置，配置保存仅限管理员。
-- **详情与历史图表**：查看节点硬件、系统信息和历史指标；Ping 支持1小时至30天及自定义范围、平滑峰值，同一节点切换时间范围时保留任务选择。
+- **详情与历史图表**：查看节点硬件、系统信息和历史指标。首页预览和节点详情的 Ping 图表均支持手动刷新，保留任务选择、时间范围与图表设置。支持 1 小时至 30 天及自定义范围、平滑峰值。
 - **外观与移动端**：支持浅色、深色、北京时间自动模式，以及地球／地图、自定义背景与布局；兼顾电脑和手机浏览。
 - **前台配色中心**：所有访客可只读查看公开站点配色，仅验证过权限的管理员可编辑和保存；保留翡翠、柔和、高对比、午夜与自定义，以五个色点按钮精确编辑浅深十色。编辑底部仅有取消／保存，关闭撤销未保存预览；不提供个人浏览器配色覆盖，后台原配色字段继续保留。详见[配色说明](docs/palette-center.md)。
 - **费用与辅助工具**：查看节点费用、剩余价值与到期提醒，提供节点对比、健康摘要和视图导出，并支持配置访客可见内容。
+- **访客网络**：首页工具栏提供常驻入口，支持双栈查询、手动刷新、归属地、运营商、ASN、网络类型和 IP 纯净度。双栈优先 IPv4；「显示访客信息」仅控制底部信息和左下角卡片。
+
+> **第三方查询与隐私**：浏览器通过 IP.SB 获取 IPv4 和 IPv6，必要时由 ipify 补查。ipwho.is、ipapi.co、IP.SB 等提供归属资料；访客的公网主地址会发送至 ipnet.coffee 获取纯净度评分（0–100，越高越好）。两类查询独立，结果仅供参考，实际可用性受网络和服务限制。
 
 _历史数据的实际可查看范围取决于后端保留时间及已有采样记录。_
 
@@ -95,8 +103,8 @@ _历史数据的实际可查看范围取决于后端保留时间及已有采样�
 
 ### 重要说明
 
-- **[v3.0.3 正式版](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3)** 的唯一客户安装包是 [Glassmorphism-Plus-release-3.0.3.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.0.3/Glassmorphism-Plus-release-3.0.3.zip)。
-- 安装包为 7,667,664 字节；SHA-256：`bf93885eb38b226bb2755259e75177c031a5c5f12a4f07fc4fa68354e9c94bf9`。
+- **[v3.1.0 正式版](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)** 的唯一客户安装包是 [Glassmorphism-Plus-release-3.1.0.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.0/Glassmorphism-Plus-release-3.1.0.zip)。
+- 安装包为 7,697,543 字节；SHA-256：`e6446faf0f2b6c8eee445b7b58be655b9d638eada111471315e6a8eea42df6e6`。
 - GitHub 自动生成的 **Source code (zip)** 是源码快照，**不是** Komari 可安装主题包。
 - Komari 的远程仓库导入流程应使用正式 Release 中的 installer asset；仍不要用 GitHub 自动生成的源码压缩包代替。
 
@@ -156,7 +164,7 @@ v2.8.3 安装包原样附带既有 LICENSE，并校验内容一致性；已发�
 | **1.2.6–1.4.2** | **Best effort**          | 保留能力检测与 Legacy fallback，但没有对每个中间版本执行完整回归矩阵。                                                                                             |
 | **1.2.5**       | **Not tested**           | 保留旧 records／Ping fallback；该版本缺少当前主要 `queryMetrics` 能力，不作完整兼容承诺。                                                                          |
 
-兼容状态只描述已取得的测试证据，不是整个后端系列、所有数据库、反代或实体设备的保证。[v3.0.0 验证及旧后台未知字段边界](docs/compatibility/komari-1.6.0.md)与 [v2.8.4 历史同包验证](docs/compatibility/komari-1.5.1.md)分开记录；测试使用隔离 SQLite 与合成节点。1.6.0 已移除旧访客审计等能力，Plus 不恢复这些接口。上述官方 PWA 限制为[最初适配记录](docs/compatibility/komari-1.5.md)；当前同地址 Worker 兼容层及离线能力影响见[启动兼容说明](docs/compatibility/service-worker.md)，不清空浏览器数据。部署前建议在测试环境检查首页、节点详情、Ping、配色和后台；自动化结果不等于所有实体设备均已验证。
+下表汇总历次验证记录，不表示本次已在每个平台重新验证。兼容状态只描述已取得的测试证据，不是整个后端系列、所有数据库、反代或实体设备的保证。[v3.0.0 验证及旧后台未知字段边界](docs/compatibility/komari-1.6.0.md)与 [v2.8.4 历史同包验证](docs/compatibility/komari-1.5.1.md)分开记录；测试使用隔离 SQLite 与合成节点。1.6.0 已移除旧访客审计等能力，Plus 不恢复这些接口。上述官方 PWA 限制为[最初适配记录](docs/compatibility/komari-1.5.md)；当前同地址 Worker 兼容层及离线能力影响见[启动兼容说明](docs/compatibility/service-worker.md)，不清空浏览器数据。部署前建议在测试环境检查首页、节点详情、Ping、配色和后台；自动化结果不等于所有实体设备均已验证。
 
 ---
 
@@ -184,12 +192,19 @@ bun run build
 
 ## 📝 版本历史
 
-当前版本更新见上方「最新版本 · v3.0.3」。
+当前版本更新见上方「最新版本 · v3.1.0」。
 
 <details>
 <summary><strong>📚 查看历史版本更新</strong></summary>
 
 <br>
+
+### v3.0.3
+
+- 首页 Ping 任务摘要用蓝色波形表示延迟、紫色柱状图表示丢包，与下方两条轨道的图标一致。数值、单位、读屏标签和信息入口保持不变。
+- 修复部分任务名称首字母显示不完整的问题。名称较长时仍从末尾省略。
+
+[查看 v3.0.3 发布说明](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3)
 
 ### v3.0.2
 

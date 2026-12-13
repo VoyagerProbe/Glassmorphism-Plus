@@ -2,7 +2,7 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
-## [3.1.0] - 尚未发布
+## [3.1.0] - 2026-12-13（正式发布）
 
 ### 新增
 
@@ -21,6 +21,10 @@
 
 - 新增展示模式在等待采样时保留已确认的异常记录，补齐无采样标记与两列读数，区分无采样与不可达。
 - 避免中文状态文字被挤压、短读数前留白过大，以及长 IPv6 地址与其他访客资料重叠。
+
+[完整变更记录：v3.0.3...v3.1.0](https://github.com/VoyagerProbe/Glassmorphism-Plus/compare/v3.0.3...v3.1.0)
+
+[3.1.0]: https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0
 
 ## [3.0.3] - 2026-12-12（正式发布）
 
