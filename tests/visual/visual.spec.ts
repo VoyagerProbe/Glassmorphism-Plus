@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Request } from '@playwright/test'
 import type { NodeCardPingHistoryPoint } from '../../src/types/node-card-ping'
 import type { MetricQueryParams, MetricQueryResponse } from '../../src/utils/rpc'
 import { createHash } from 'node:crypto'
@@ -2433,10 +2433,14 @@ test.describe('node-card per-node ping task bindings', () => {
   test('keeps an exact selected-task snapshot visible throughout the home-to-detail leave transition', async ({ page }) => {
     test.setTimeout(45_000)
     const selectedTaskQueries: Array<Record<string, unknown>> = []
+    const pendingRpc = new Set<Request>()
+    page.on('requestfinished', request => pendingRpc.delete(request))
+    page.on('requestfailed', request => pendingRpc.delete(request))
     page.on('request', (request) => {
       if (!isRpc2Request(request.url()))
         return
 
+      pendingRpc.add(request)
       const payload = request.postDataJSON() as { method?: string, params?: Record<string, unknown> } | null
       const taskId = (payload?.params?.tags as Record<string, unknown> | undefined)?.task_id
       if (payload?.method === 'public:queryMetrics' && taskId === '202')
@@ -2444,7 +2448,7 @@ test.describe('node-card per-node ping task bindings', () => {
     })
 
     await page.setViewportSize({ width: 1280, height: 720 })
-    const fixture = await installKomariFixture(page, {
+    await installKomariFixture(page, {
       disablePageAnimation: false,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: { metric: 'valid' },
@@ -2452,7 +2456,18 @@ test.describe('node-card per-node ping task bindings', () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Komari Visual Lab' })).toBeVisible()
     await expect(page.locator('.loading-cover')).toHaveCount(0)
-    await fixture.waitForPingRefreshSettled()
+    // Observe the actual route, requests and selected strip. Do not traverse
+    // the entire live Vue tree while WebKit is animating the home page.
+    await expect(page.locator('.app-shell')).not.toHaveClass(/\bduration-300\b/)
+    await expect(page.locator('.home-view')).not.toHaveClass(/\bduration-300\b/)
+    const strip = primaryNodeCard(page).locator('[data-node-ping-task-id="202"]')
+    await expect(strip).toHaveAttribute('data-node-ping-node-uuid', PRIMARY_NODE_UUID)
+    await expect(strip).toHaveAttribute('data-node-ping-status', 'data')
+    await expect(strip).toHaveAttribute('data-node-ping-fetched-at', /.+/)
+    const fetchedAt = await strip.getAttribute('data-node-ping-fetched-at')
+    expect(Number.isFinite(Date.parse(fetchedAt ?? ''))).toBe(true)
+    expect(selectedTaskQueries.length).toBeGreaterThan(0)
+    await expect.poll(() => pendingRpc.size).toBe(0)
     await expectNodeCardPing(page, '200 ms', '25.0%')
     await expectNodeCardPingTooltip(page, 'latency', '200 ms')
 
@@ -2464,6 +2479,9 @@ test.describe('node-card per-node ping task bindings', () => {
     await primaryNodeCard(page).click()
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(primaryNodeCard(page)).toBeVisible()
+    await expect(strip).toHaveAttribute('data-node-ping-node-uuid', PRIMARY_NODE_UUID)
+    await expect(strip).toHaveAttribute('data-node-ping-fetched-at', fetchedAt ?? '')
+    await expect(strip).toHaveAttribute('data-node-ping-status', 'data')
     await expectNodeCardPing(page, '200 ms', '25.0%')
     await expectNodeCardPingTooltip(page, 'latency', '200 ms')
     await expectUniformNodeCardPingBars(primaryNodeCard(page))
