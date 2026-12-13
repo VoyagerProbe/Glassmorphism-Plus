@@ -244,22 +244,25 @@ async function settleFakeClockWork(page: Page): Promise<void> {
 /** Read existing Vue props only; no product hooks, globals or state mutations. */
 async function readPingRefreshState(page: Page) {
   return page.evaluate(async () => {
+    interface Snapshot { refreshing: boolean, fetchedAt: number, nodeUuid: string, taskId: string }
     interface VNode {
-      props?: { snapshot?: { refreshing: boolean, fetchedAt: number, taskId: string } }
+      props?: { snapshot?: Snapshot }
       component?: { subTree?: VNode, proxy?: { $nextTick: () => Promise<void> } }
       suspense?: { activeBranch?: VNode }
       children?: VNode[] | string
     }
     const root = (document.querySelector('#app') as (Element & { _vnode?: VNode }) | null)?._vnode
     await root?.component?.proxy?.$nextTick()
-    const snapshots: Array<{ refreshing: boolean, fetchedAt: number, taskId: string }> = []
+    // The task strip and its info button receive the same object. Count it
+    // once, while retaining distinct objects even for identical task IDs.
+    const snapshots = new Set<Snapshot>()
     const visited = new Set<VNode>()
     const visit = (node?: VNode) => {
       if (!node || visited.has(node))
         return
       visited.add(node)
       if (node.props?.snapshot)
-        snapshots.push(node.props.snapshot)
+        snapshots.add(node.props.snapshot)
       visit(node.component?.subTree)
       visit(node.suspense?.activeBranch)
       if (Array.isArray(node.children))
@@ -269,7 +272,7 @@ async function readPingRefreshState(page: Page) {
     return {
       now: Date.now(),
       renderedStrips: document.querySelectorAll('[data-node-ping-task-id]').length,
-      snapshots: snapshots.map(({ refreshing, fetchedAt, taskId }) => ({ refreshing, fetchedAt, taskId })),
+      snapshots: Array.from(snapshots, ({ refreshing, fetchedAt, nodeUuid, taskId }) => ({ refreshing, fetchedAt, nodeUuid, taskId })),
     }
   })
 }
