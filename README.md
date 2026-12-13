@@ -27,7 +27,7 @@
 
 | 项目               | 当前状态                                                                                                                                                 |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 当前 Plus 版本     | **v3.0.3（正式发布）**                                                                                                                                   |
+| 本轮发行基线       | **v3.0.3（正式发布）**                                                                                                                                   |
 | Latest             | [v3.0.3](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.0.3)                                                                         |
 | 上游同步基线       | [sanrokamlan Glassmorphism v3.3.7](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases/tag/v3.3.7)                                   |
 | 当前维护者         | [VoyagerProbe](https://github.com/VoyagerProbe)                                                                                                          |
@@ -38,6 +38,8 @@
 | 客户安装包         | [Glassmorphism-Plus-release-3.0.3.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.0.3/Glassmorphism-Plus-release-3.0.3.zip) |
 
 Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题，Plus 使用自己的版本体系；上游 v3.3.7 仅代表当前同步基线，并非 Plus 的版本号。同步来源、选择性合并和署名详见 [UPSTREAM.md](UPSTREAM.md)。
+
+> **v3.1.0 本地试装候选（未发布）**：本分支包含新的首页 Ping 展示模式、图表刷新和访客网络功能，详见 [更新记录](CHANGELOG.md)。当前正式安装包仍为 v3.0.3。
 
 ### ✨ 最新版本 · v3.0.3
 
