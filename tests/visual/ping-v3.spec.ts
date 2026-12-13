@@ -13,6 +13,7 @@ import {
   resolveNodeCardPingRuntimeConfig,
   serializeNodeCardPingConfig,
 } from '../../src/utils/nodeCardPingConfig'
+import { timelineRuns } from '../../src/utils/nodeCardPingCurve'
 import {
   classifyNodeCardLatency,
   classifyNodeCardLoss,
@@ -21,6 +22,35 @@ import {
   lossBucketSeverity,
 } from '../../src/utils/nodeCardPingPresentation'
 import { installKomariFixture, PRIMARY_NODE_UUID } from './fixtures/komari'
+
+test.describe('Card latency trend paths', () => {
+  function runs(...values: (number | null)[]) {
+    return timelineRuns(values.map((y, i) => ({ x: 10 + i * 12, y })))
+  }
+
+  test('splits gaps and leaves isolated and two-point observations intact', () => {
+    expect(runs(null, null)).toEqual([])
+    expect(runs(null, 0, null, null, 6, 10, null)).toEqual([
+      { start: 22, end: 22, y: 0, d: 'M22 0' },
+      { start: 58, end: 70, y: 6, d: 'M58 6 L70 10' },
+    ])
+    expect(runs(1, 2, null, 3, 4).map(run => run.d)).toEqual(['M1 1 L10 1 L22 2', 'M46 3 L58 4 H399'])
+  })
+
+  test('keeps peaks, plateaus and horizontal edge tangents at the original centers', () => {
+    expect(runs(19, 39, 19)[0].d).toBe('M1 19 L10 19 C14 19 18 39 22 39 C26 39 30 19 34 19 H399')
+    expect(runs(5, 0, 0, 5)[0].d).toContain('C26 0 30 0 34 0')
+  })
+
+  test('uses the harmonic slope inside a run and limited one-sided slopes next to gaps', () => {
+    // Rises 3 and 6 give a tangent of 4, independent of the next run.
+    const [curve, spike] = runs(null, 0, 3, 9, null, 1, 0, 9999, null)
+    const segments = curve.d.split(' C').slice(1).map(c => c.split(' ').map(Number))
+    expect(segments[0]).toEqual([26, 0.5, 30, 3 - 4 / 3, 34, 3])
+    expect(segments[1]).toEqual([38, 3 + 4 / 3, 42, 6.5, 46, 9])
+    expect(spike.d).toMatch(/^M70 1 C74 0 78 0 82 0 C86 0 /)
+  })
+})
 
 const NODE_2 = '00000000-0000-4000-8000-000000000002'
 const NODE_3 = '00000000-0000-4000-8000-000000000003'

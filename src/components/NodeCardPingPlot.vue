@@ -3,6 +3,7 @@ import type { PingRow, PingView } from '@/utils/nodeCardPingModes'
 import { Icon } from '@iconify/vue'
 import { computed, useId } from 'vue'
 import { pingCardIcons } from '@/constants/pingCardIcons'
+import { timelineRuns } from '@/utils/nodeCardPingCurve'
 import { timelineScale } from '@/utils/nodeCardPingModes'
 
 const props = defineProps<{
@@ -67,37 +68,7 @@ const gapBands = computed(() => {
   return bands
 })
 
-// Break the line AND the area at each unavailable observation.
-const runs = computed(() => {
-  const paths: { start: number, end: number, y: number, d: string }[] = []
-  let current: typeof paths[number] | undefined
-  for (const { x, y } of columns.value) {
-    if (y === null) {
-      current = undefined
-    }
-    else if (current) {
-      current.d += ` L${x} ${y}`
-      current.end = x
-    }
-    else {
-      current = { start: x, end: x, y, d: `M${x} ${y}` }
-      paths.push(current)
-    }
-  }
-  // Extend only the outer caps of a continuous run to the plot edges.
-  // Interior gaps and isolated samples stay at their real centers.
-  const first = paths[0]
-  if (first && first.start !== first.end && first.start === columns.value[0]?.x) {
-    first.start = 1
-    first.d = `M1 ${first.y} ${first.d.replace('M', 'L')}`
-  }
-  const last = paths.at(-1)
-  if (last && last.start !== last.end && last.end === columns.value.at(-1)?.x) {
-    last.end = 399
-    last.d += ' H399'
-  }
-  return paths
-})
+const runs = computed(() => timelineRuns(columns.value))
 
 function hit(event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
