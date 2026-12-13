@@ -40,6 +40,8 @@ export interface VisualFixtureOptions {
   fakeTimers?: boolean
   /** For high-density polling tests: keep the mock server and a paused browser on one explicit clock. */
   synchronizedPingClock?: boolean
+  /** For static route transitions only: use the same fixed Date as the page, without advancing it. */
+  fixedRoutePingClock?: boolean
   preserveStorageOnReload?: boolean
   adminAccess?: 'admin' | 'guest' | 'forbidden'
   hidePingTaskBindingEntry?: boolean
@@ -1105,6 +1107,8 @@ export async function installKomariFixture(page: Page, options: VisualFixtureOpt
       throw new Error(`Fixture drain did not settle: ${JSON.stringify(await getPingRefreshDiagnostics())}`, { cause })
     }
   }
+  if (options.fixedRoutePingClock && (options.fakeTimers || options.synchronizedPingClock))
+    throw new Error('Static route checks require the fixed Date and native timers')
   let currentNow = parseFixtureTimestamp(options.clockNow ?? FIXED_NOW, 'clockNow')
   const readBrowserNow = async (): Promise<number> => {
     try {
@@ -1276,7 +1280,7 @@ export async function installKomariFixture(page: Page, options: VisualFixtureOpt
         pingResponseGate,
         options.missingCpuMetricHistory ?? false,
         options.loadMetricFixture,
-        options.synchronizedPingClock ? async () => currentNow : readBrowserNow,
+        options.synchronizedPingClock || options.fixedRoutePingClock ? async () => currentNow : readBrowserNow,
         pingTimeline,
       )
     }
@@ -1395,6 +1399,8 @@ export async function installKomariFixture(page: Page, options: VisualFixtureOpt
       await readBrowserNow()
     },
     advanceTime: async (milliseconds) => {
+      if (options.fixedRoutePingClock)
+        throw new Error('Static route checks must not advance the clock')
       if (options.fakeTimers) {
         // Step fake time at the scheduler's one-second cadence. A single large
         // jump otherwise makes a 5/10/20s retry chain appear as one request,

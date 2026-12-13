@@ -165,6 +165,11 @@ for (const strategy of ['multi', 'legacy'] as const) {
     await expect(page.locator('.home-view')).not.toHaveClass(/\bduration-300\b/)
     await expect.poll(() => page.locator('.home-view').evaluate(home =>
       home.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
+    // The rows enter after the home view, with a separate stagger and
+    // transform. Do not start the leave measurement on a moving row.
+    await expect(row).not.toHaveClass(/\bnode-row-switch-(?:enter-active|enter-from|move)\b/)
+    await expect.poll(() => row.evaluate(element =>
+      element.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     await watchLeavingList(page)
     const beforeRequests = fixture.timeline.length
     const title = row.getByText('主控-洛杉矶', { exact: true })

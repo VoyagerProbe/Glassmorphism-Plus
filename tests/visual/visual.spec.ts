@@ -2448,7 +2448,10 @@ test.describe('node-card per-node ping task bindings', () => {
     })
 
     await page.setViewportSize({ width: 1280, height: 720 })
-    await installKomariFixture(page, {
+    // This fixture already freezes Date, not timers. Avoid round trips into
+    // the animating page for every RPC; check both clocks explicitly.
+    const fixture = await installKomariFixture(page, {
+      fixedRoutePingClock: true,
       disablePageAnimation: false,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: { metric: 'valid' },
@@ -2468,6 +2471,10 @@ test.describe('node-card per-node ping task bindings', () => {
     expect(Number.isFinite(Date.parse(fetchedAt ?? ''))).toBe(true)
     expect(selectedTaskQueries.length).toBeGreaterThan(0)
     await expect.poll(() => pendingRpc.size).toBe(0)
+    const snapshotTime = fixture.now()
+    expect(await page.evaluate(() => Date.now())).toBe(snapshotTime)
+    expect(fixture.timeline.length).toBeGreaterThan(0)
+    expect(fixture.timeline.every(entry => entry.requestAt === snapshotTime && entry.responseAt === snapshotTime)).toBe(true)
     await expectNodeCardPing(page, '200 ms', '25.0%')
     await expectNodeCardPingTooltip(page, 'latency', '200 ms')
 
@@ -2489,6 +2496,8 @@ test.describe('node-card per-node ping task bindings', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
     await page.waitForTimeout(300)
     expect(selectedTaskQueries).toHaveLength(0)
+    expect(await page.evaluate(() => Date.now())).toBe(snapshotTime)
+    expect(fixture.now()).toBe(snapshotTime)
     await expect(page.getByText('硬件信息')).toBeVisible({ timeout: 20_000 })
   })
 
