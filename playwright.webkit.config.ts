@@ -27,7 +27,10 @@ export default defineConfig({
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    // Avoid running a second, continuous screencast alongside the dense Ping
+    // DOM. Keep action snapshots, source, the failure screenshot and all
+    // explicit visual comparisons, including in the 30-node timing guard.
+    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: true, sources: true },
   },
   projects: [
     {

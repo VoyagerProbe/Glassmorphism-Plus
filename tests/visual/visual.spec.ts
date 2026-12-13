@@ -2392,6 +2392,9 @@ test.describe('node-card per-node ping task bindings', () => {
     await expect(strip).toHaveAttribute('data-node-ping-node-uuid', PRIMARY_NODE_UUID)
     await expect(strip).toHaveAttribute('data-node-ping-window-start', '2026-09-03T01:09:00.000Z')
     await expect(strip).toHaveAttribute('data-node-ping-window-end', '2026-09-03T02:09:00.000Z')
+    // Pending pairs already have bucket bounds, but fetchedAt is zero until
+    // the first response is committed. Assert the sampled state as well.
+    await expect(strip).toHaveAttribute('data-node-ping-status', 'data')
     const fetchedAt = Date.parse(await strip.getAttribute('data-node-ping-fetched-at') ?? '')
     expect(fetchedAt).toBeGreaterThanOrEqual(Date.parse('2026-09-03T02:08:30.000Z'))
     expect(fetchedAt).toBeLessThan(Date.parse('2026-09-03T02:09:00.000Z'))
