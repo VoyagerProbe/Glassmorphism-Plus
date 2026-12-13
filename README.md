@@ -46,7 +46,7 @@ Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题。Plus 使用�
 - **采样状态优化**：每条线路独立显示「等待采样」，保留已有正常结果和历史异常记录，通过不同颜色及图形区分部分丢包、不可达和无采样状态。
 - **Ping 图表手动刷新**：首页延迟 / 丢包预览弹窗与节点详情页新增手动刷新功能，优化任务摘要及图表交互。
 - **访客网络与 IP 纯净度**：新增独立的访客网络入口，支持 IPv4、IPv6、归属地、运营商、ASN、网络类型及 IP 纯净度评分。
-- **界面与移动端优化**：改进延迟及丢包率的自适应排版，在极窄屏幕上用时钟提示等待采样，兼顾四档卡片密度，修复长 IPv6 地址重叠及部分状态文字受到挤压的问题。
+- **界面与移动端优化**：改进延迟及丢包率的自适应排版，在极窄屏幕上用时钟提示等待采样，兼顾四档卡片密度，修复长 IPv6 地址重叠及部分状态文字受到挤压的问题。优化桌面端访客网络栏的固定宽度，完整显示 IPv4 地址，并对超长 IPv6 地址进行末尾省略。
 
 [查看完整更新内容 →](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)
 
@@ -104,7 +104,7 @@ _历史数据的实际可查看范围取决于后端保留时间及已有采样�
 ### 重要说明
 
 - **[v3.1.0 正式版](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.0)** 的唯一客户安装包是 [Glassmorphism-Plus-release-3.1.0.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.0/Glassmorphism-Plus-release-3.1.0.zip)。
-- 安装包为 7,697,543 字节；SHA-256：`e6446faf0f2b6c8eee445b7b58be655b9d638eada111471315e6a8eea42df6e6`。
+- 安装包于 2026-12-13（北京时间）更新，大小为 7,697,669 字节；SHA-256：`3005e2ce86d9d455d9abf9965039c496adfc0ed9e97040046fbd553789a49465`。
 - GitHub 自动生成的 **Source code (zip)** 是源码快照，**不是** Komari 可安装主题包。
 - Komari 的远程仓库导入流程应使用正式 Release 中的 installer asset；仍不要用 GitHub 自动生成的源码压缩包代替。
 
