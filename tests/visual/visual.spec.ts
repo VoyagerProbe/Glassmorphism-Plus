@@ -2799,6 +2799,7 @@ test.describe('node-card per-node ping task bindings', () => {
     const fixture = await installKomariFixture(page, {
       clockNow: '2026-07-25T23:02:55.000+08:00',
       fakeTimers: true,
+      synchronizedPingClock: true,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: {
         metric: 'valid',
@@ -2813,10 +2814,21 @@ test.describe('node-card per-node ping task bindings', () => {
 
     const selectedQueries = () => calls.filter(call => call.method === 'public:queryMetrics'
       && (call.params.tags as Record<string, unknown> | undefined)?.task_id === '202')
+    // Keep the backend and page at 23:02:55 while rendering the initial
+    // tooltip. Wall time must not trigger another retry inside the 10s step.
+    await fixture.waitForPingRefreshSettled()
+    const start = Date.parse('2026-07-25T23:02:55.000+08:00')
+    expect(fixture.now()).toBe(start)
+    const advance = async (ms: number) => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 1_000) {
+        await fixture.fastForwardSynchronizedPingClock(1_000)
+        await fixture.waitForPingRefreshSettled()
+      }
+    }
     const initialQueryCount = selectedQueries().length
 
     // At the expected sample boundary plus grace, the backend still has only 23:02.
-    await fixture.advanceTime(10_000)
+    await advance(10_000)
     await expect.poll(() => selectedQueries().length).toBe(initialQueryCount + 1)
     await expectNodeCardPing(page, '7 ms', '0.0%')
     await expectNodeCardPingTooltip(page, 'latency', '23:00–23:03\n延迟：7 ms\n丢包：0.0%\n最新样本：23:02:00')
@@ -2824,7 +2836,7 @@ test.describe('node-card per-node ping task bindings', () => {
       .some(text => text.includes('23:03:00') && text.includes('无采样数据'))).toBe(false)
 
     // First retry still sees no newer timestamp and must not replace the old snapshot.
-    await fixture.advanceTime(5_000)
+    await advance(5_000)
     await expect.poll(() => selectedQueries().length).toBe(initialQueryCount + 2)
     await expectNodeCardPing(page, '7 ms', '0.0%')
 
@@ -2834,8 +2846,9 @@ test.describe('node-card per-node ping task bindings', () => {
       task202Latency: 9,
       task202Loss: 0,
     })
-    await fixture.advanceTime(10_000)
+    await advance(10_000)
     await expect.poll(() => selectedQueries().length).toBe(initialQueryCount + 3)
+    expect(fixture.now()).toBe(start + 25_000)
     await expectNodeCardPing(page, '9 ms', '0.0%')
     await expectNodeCardPingTooltip(page, 'latency', '最新样本：23:03:00')
   })
