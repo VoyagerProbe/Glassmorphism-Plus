@@ -3526,6 +3526,7 @@ test.describe('node-card per-node ping task bindings', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     const fixture = await installKomariFixture(page, {
       fakeTimers: true,
+      synchronizedPingClock: true,
       clockNow: PING_INGESTION_CLOCK,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: {
@@ -3533,19 +3534,28 @@ test.describe('node-card per-node ping task bindings', () => {
         sampleSchedule: scheduledPingSamples('2026-07-25T12:10:00.000+08:00'),
       },
     })
+    // The 14-query budget covers exactly 250 virtual seconds. Real time spent
+    // resizing and hovering on a slow runner must not add a polling window.
+    const advance = async (ms: number) => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 1_000) {
+        await fixture.fastForwardSynchronizedPingClock(1_000)
+        await fixture.waitForPingRefreshSettled()
+      }
+    }
     await openStablePage(page)
+    await fixture.waitForPingRefreshSettled()
     await expectNodeCardPingBucketState(page, 'latency', PING_INGESTION_BUCKET, 'pending')
 
     // Exhausting the retries does not finalize an interval that is still open.
     for (const delay of [5_000, 5_000, 10_000, 20_000, 5_000])
-      await fixture.advanceTime(delay)
+      await advance(delay)
     await expectNodeCardPingBucketState(page, 'latency', PING_INGESTION_BUCKET, 'pending')
 
     // The just-closed bucket remains provisional for the same existing 40 s
     // grace/retry budget, then a later successful empty refresh finalizes it.
-    await fixture.advanceTime(135_000)
+    await advance(135_000)
     await expectNodeCardPingBucketState(page, 'latency', PING_INGESTION_BUCKET, 'pending')
-    await fixture.advanceTime(60_000)
+    await advance(60_000)
 
     for (const metric of ['latency', 'loss'] as const)
       await expectNodeCardPingBucketState(page, metric, PING_INGESTION_BUCKET, 'confirmed-missing')
@@ -3594,9 +3604,10 @@ test.describe('node-card per-node ping task bindings', () => {
     await nodeCardPingBucket(page, 'latency', PING_INGESTION_BUCKET).hover()
     await expect(page.locator('[data-slot="data-tooltip-content"]')).toContainText('无采样')
     await page.keyboard.press('Escape')
-    await fixture.advanceTime(10_000)
+    await advance(10_000)
     await expectNodeCardPingBucketState(page, 'latency', PING_INGESTION_BUCKET, 'confirmed-missing')
 
+    expect(await page.evaluate(() => Date.now())).toBe(Date.parse(PING_INGESTION_CLOCK) + 250_000)
     const selectedQueries = selectedPingMetricTimelineEntries(fixture.timeline)
     expect(selectedQueries.length).toBeGreaterThanOrEqual(4)
     expect(selectedQueries.length).toBeLessThanOrEqual(14)
