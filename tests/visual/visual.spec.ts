@@ -2444,19 +2444,22 @@ test.describe('node-card per-node ping task bindings', () => {
     })
 
     await page.setViewportSize({ width: 1280, height: 720 })
-    await installKomariFixture(page, {
+    const fixture = await installKomariFixture(page, {
       disablePageAnimation: false,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: { metric: 'valid' },
     })
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Komari Visual Lab' })).toBeVisible()
+    await expect(page.locator('.loading-cover')).toHaveCount(0)
+    await fixture.waitForPingRefreshSettled()
     await expectNodeCardPing(page, '200 ms', '25.0%')
     await expectNodeCardPingTooltip(page, 'latency', '200 ms')
 
     // Keep the leaving card mounted long enough for WebKit/iPhone to inspect
     // its complete snapshot under a busy full-suite run.
-    await page.addStyleTag({ content: '.duration-150 { transition-duration: 15000ms !important; }' })
+    // Only Vue's leaving route is a timing probe. Never slow card controls.
+    await page.addStyleTag({ content: '.home-view.transition-opacity.duration-150 { transition-duration: 15000ms !important; }' })
     selectedTaskQueries.length = 0
     await primaryNodeCard(page).click()
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)

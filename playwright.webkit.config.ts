@@ -11,7 +11,8 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/snapshots/{projectName}/{arg}{ext}',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
+  // Match the release commands even for a direct invocation of this config.
+  retries: 0,
   workers: 1,
   reporter: [['list']],
   expect: {

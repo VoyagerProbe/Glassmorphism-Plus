@@ -150,9 +150,16 @@ for (const strategy of ['multi', 'legacy'] as const) {
     const cell = row.locator(cellSelector)
     await expect(cell.locator('.grid > span')).toHaveCount(40)
     await expect.poll(() => cell.locator('.grid > span > span[class*="emerald"]').count()).toBeGreaterThan(0)
+    // Do not dispatch a synthetic click behind the loading cover or while
+    // the home subtree is still entering. Exercise the user's actual target.
+    await expect(page.locator('.loading-cover')).toHaveCount(0)
+    await expect(page.locator('.app-shell')).not.toHaveClass(/\bduration-300\b/)
+    await expect(page.locator('.home-view')).not.toHaveClass(/\bduration-300\b/)
+    await expect.poll(() => page.locator('.home-view').evaluate(home =>
+      home.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     await watchLeavingList(page)
     const beforeRequests = fixture.timeline.length
-    await row.dispatchEvent('click')
+    await row.getByText('主控-洛杉矶', { exact: true }).click()
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(page.getByText('硬件信息', { exact: true })).toBeVisible()
     // Route content can appear between DOM removal and the observer's next
