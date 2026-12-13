@@ -155,6 +155,10 @@ for (const strategy of ['multi', 'legacy'] as const) {
     await row.dispatchEvent('click')
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(page.getByText('硬件信息', { exact: true })).toBeVisible()
+    // Route content can appear between DOM removal and the observer's next
+    // animation frame. Await both, then inspect every recorded leave invariant.
+    await expect(cell).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { listLeaveReport: { detached: boolean } }).listLeaveReport.detached)).toBe(true)
     const report = await page.evaluate(() => (window as unknown as { listLeaveReport: { changed: number[], frames: number, detached: boolean, disabledWhileConnected: boolean } }).listLeaveReport)
     expect(report.detached).toBe(true)
     expect(report.disabledWhileConnected).toBe(true)

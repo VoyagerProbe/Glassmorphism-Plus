@@ -921,9 +921,11 @@ test('v2.7.0 uses the latest finalized selected Ping sample as the relative disp
   const latest202 = Date.parse('2026-09-04T11:17:00.000Z')
   const latest303 = Date.parse('2026-09-04T11:16:00.000Z')
   await page.setViewportSize({ width: 1280, height: 800 })
-  await installKomariFixture(page, {
+  const fixture = await installKomariFixture(page, {
     clockNow: '2026-09-04T11:19:00.000Z',
     fakeTimers: true,
+    // Keep the requested domain fixed during real legend and task clicks.
+    synchronizedPingClock: true,
     nodeCardPingFixture: {
       metric: 'valid',
       thirdSharedTask: true,
@@ -1027,6 +1029,8 @@ test('v2.7.0 uses the latest finalized selected Ping sample as the relative disp
   })
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(chart).toHaveAttribute('data-ping-chart-display-end', String(latest202))
+  await fixture.fastForwardSynchronizedPingClock(500)
+  await fixture.waitForPingRefreshSettled()
   expect(chartMetricCalls).toHaveLength(requestCountBeforeLocalUi)
 
   await dialog.getByRole('button', { name: '关闭' }).click()
@@ -2819,6 +2823,8 @@ test.describe('node-card per-node ping task bindings', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     const fixture = await installKomariFixture(page, {
       fakeTimers: true,
+      // A slow renderer must not move the mock backend past the visibility boundary.
+      synchronizedPingClock: true,
       clockNow: PING_INGESTION_CLOCK,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: {
@@ -2878,7 +2884,18 @@ test.describe('node-card per-node ping task bindings', () => {
     const beforeRefreshUrl = page.url()
     // 12:00:05 reads the still-pending backend, then the bounded retry at
     // 12:00:10 can see the true sample. No reload or route change is allowed.
-    await fixture.advanceTime(10_000)
+    await fixture.waitForPingRefreshSettled()
+    const t0 = Date.parse(PING_INGESTION_CLOCK)
+    for (let second = 1; second <= 10; second++) {
+      await fixture.fastForwardSynchronizedPingClock(1_000)
+      await fixture.waitForPingRefreshSettled()
+      if (second === 5) {
+        const entries = selectedPingMetricTimelineEntries(fixture.timeline)
+        expect(entries.some(entry => entry.requestAt === t0 + 5_000)).toBe(true)
+        expect(entries.some(entry => entry.responseSamples.some(sample => sample.sampleAt === Date.parse(PING_INGESTION_SAMPLE)))).toBe(false)
+      }
+    }
+    expect(fixture.now()).toBe(t0 + 10_000)
     for (const metric of ['latency', 'loss'] as const)
       await expectNodeCardPingBucketState(page, metric, PING_INGESTION_BUCKET, 'data')
     await expectNodeCardPingTooltip(page, 'latency', '12:00–12:03\n延迟：9 ms\n丢包：0.0%\n最新样本：12:00:00')
@@ -3154,8 +3171,10 @@ test.describe('node-card per-node ping task bindings', () => {
     })
     await page.setViewportSize({ width: 1280, height: 720 })
     const taskName = 'Fixture Hong Kong extremely long task name for stable tooltip layout'
-    await installKomariFixture(page, {
+    const fixture = await installKomariFixture(page, {
       fakeTimers: true,
+      // Isolate user-triggered requests from the independent background poll.
+      synchronizedPingClock: true,
       clockNow: PING_INGESTION_CLOCK,
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: {
@@ -3255,6 +3274,8 @@ test.describe('node-card per-node ping task bindings', () => {
     expect(mobileTooltipBox).not.toBeNull()
     expect(mobileTooltipBox!.x).toBeGreaterThanOrEqual(8)
     expect(mobileTooltipBox!.x + mobileTooltipBox!.width).toBeLessThanOrEqual(382)
+    await fixture.fastForwardSynchronizedPingClock(500)
+    await fixture.waitForPingRefreshSettled()
     expect(calls).toHaveLength(0)
   })
 
@@ -4030,20 +4051,34 @@ test.describe('node-card per-node ping task bindings', () => {
     await openStablePage(page)
     await expectNodeCardPing(page, '200 ms', '25.0%')
 
-    await page.evaluate((prefix) => {
-      const key = Object.keys(localStorage)
-        .find(value => value.startsWith(prefix) && !value.endsWith(':index'))
-      if (!key)
-        throw new Error('selected Ping snapshot was not persisted')
-      const value = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>
-      localStorage.setItem(key, JSON.stringify({ ...value, version: 999 }))
-    }, MULTI_PING_CACHE_PREFIX)
-
+    // The first paint can race a second successful response for this pair.
+    // Drain pending writes and corrupt only its envelope at the next document
+    // boundary, before the new application gets a chance to read it.
+    await fixture.waitForPingRefreshSettled()
     const resumePingResponses = fixture.pausePingResponses()
+    const keys = await page.evaluate(({ prefix, node }) => {
+      return Object.keys(localStorage).filter((key) => {
+        if (!key.startsWith(prefix) || key.endsWith(':index'))
+          return false
+        const { snapshot } = JSON.parse(localStorage.getItem(key) ?? '{}')
+        return snapshot?.nodeUuid === node && String(snapshot.taskId) === '202'
+      })
+    }, { prefix: MULTI_PING_CACHE_PREFIX, node: PRIMARY_NODE_UUID })
+    expect(keys).toHaveLength(1)
+    const cacheKey = keys[0]!
+    await page.addInitScript((key) => {
+      if (window.top !== window)
+        return
+      const value = JSON.parse(localStorage.getItem(key) ?? '{}')
+      localStorage.setItem(key, JSON.stringify({ ...value, version: 999 }))
+      Object.assign(window, { invalidPingSeed: [value.version, value.snapshot?.nodeUuid, String(value.snapshot?.taskId), JSON.parse(localStorage.getItem(key)!).version] })
+    }, cacheKey)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Komari Visual Lab' })).toBeVisible()
     const strip = primaryNodeCard(page).locator('[data-node-ping-task-id="202"]')
+    expect(await page.evaluate(() => (window as unknown as { invalidPingSeed: unknown }).invalidPingSeed)).toEqual([1, PRIMARY_NODE_UUID, '202', 999])
     await expect(strip).toContainText('等待采样')
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), cacheKey)).toBeNull()
     await expect(strip).not.toContainText('200 ms')
     await expect(strip.locator('[data-node-ping-bars="latency"] [data-node-ping-bar]').first()).toHaveAttribute('data-node-ping-state', 'pending')
     await expectNodeCardPingInfoStatus(page, '等待采样')
