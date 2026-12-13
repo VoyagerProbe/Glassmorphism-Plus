@@ -54,9 +54,71 @@ Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题。Plus 使用�
 
 ## 📸 预览
 
+首页与配色中心截图来自 v3.1.0，节点、监控记录和访客网络信息均为演示数据。
+
 ### 首页与三网监控
 
-[![Glassmorphism Plus 首页与三网监控预览](https://cdn.nodeimage.com/i/M7C1mGe06WqGS4YXv6XXi9LC8X4RTWg3.webp)](https://cdn.nodeimage.com/i/M7C1mGe06WqGS4YXv6XXi9LC8X4RTWg3.webp)
+#### 传统模式
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.nodeimage.com/i/PH5jxQyWGwuRtxNo3KVTILBqD5L6485y.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://cdn.nodeimage.com/i/7PfvGIVKXdhRwuZr6g2XiY7yI6jimrS4.png">
+  <img alt="传统模式下的三网延迟和丢包色块" src="https://cdn.nodeimage.com/i/7PfvGIVKXdhRwuZr6g2XiY7yI6jimrS4.png" width="100%">
+</picture>
+
+每条线路上排显示延迟，下排显示丢包。悬停在色块上可查看时段详情。 [浅色原图](https://cdn.nodeimage.com/i/7PfvGIVKXdhRwuZr6g2XiY7yI6jimrS4.png) · [深色原图](https://cdn.nodeimage.com/i/PH5jxQyWGwuRtxNo3KVTILBqD5L6485y.png)
+
+<details>
+<summary><strong>查看传统模式下的无采样与不可达提示</strong></summary>
+
+[![传统模式下的无采样提示](https://cdn.nodeimage.com/i/7U7Vngn6HXvYgKGeZ6QPvBDG0LIGjdXH.png)](https://cdn.nodeimage.com/i/7U7Vngn6HXvYgKGeZ6QPvBDG0LIGjdXH.png)
+
+**无采样**表示该时段没有采样数据，无法据此判断线路是否中断。
+
+[![传统模式下的不可达提示和 100% 丢包率](https://cdn.nodeimage.com/i/m0wrvgEQIixBvPDvtv5PCzoMHEKncNsC.png)](https://cdn.nodeimage.com/i/m0wrvgEQIixBvPDvtv5PCzoMHEKncNsC.png)
+
+**不可达**表示该时段的探测全部失败，丢包率为 100%。
+
+</details>
+
+#### 延迟趋势
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.nodeimage.com/i/jTJ9phcth1YpXEKj6NITEgwInCtBXnCn.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://cdn.nodeimage.com/i/gzQII4lgFhPdxRvokQY3ScomqBh73eWL.png">
+  <img alt="最近一小时的延迟曲线和异常标记" src="https://cdn.nodeimage.com/i/gzQII4lgFhPdxRvokQY3ScomqBh73eWL.png" width="100%">
+</picture>
+
+查看最近一小时的延迟变化，固定时段后可对比三条线路的延迟和丢包率。 [浅色原图](https://cdn.nodeimage.com/i/gzQII4lgFhPdxRvokQY3ScomqBh73eWL.png) · [深色原图](https://cdn.nodeimage.com/i/jTJ9phcth1YpXEKj6NITEgwInCtBXnCn.png)
+
+#### 事件表
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.nodeimage.com/i/PjRI8xvRrtomGStch6CD33KFtZMKG6YW.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://cdn.nodeimage.com/i/hwKQxdzNUBVujw1L8lXArGuoOXE8U8Ny.png">
+  <img alt="按时段和线路排列的异常记录" src="https://cdn.nodeimage.com/i/hwKQxdzNUBVujw1L8lXArGuoOXE8U8Ny.png" width="100%">
+</picture>
+
+按时段和线路查看丢包、不可达和无采样记录。 [浅色原图](https://cdn.nodeimage.com/i/hwKQxdzNUBVujw1L8lXArGuoOXE8U8Ny.png) · [深色原图](https://cdn.nodeimage.com/i/PjRI8xvRrtomGStch6CD33KFtZMKG6YW.png)
+
+### 配色中心
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.nodeimage.com/i/qDx2xxosEp7UFQ9alJKuLsIaZTzAp3eP.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://cdn.nodeimage.com/i/ozylPqN5f4cnNi2HRcfZOu8gbrFIdlsY.png">
+  <img alt="管理员调整卡片颜色和透明度时的实时预览" src="https://cdn.nodeimage.com/i/ozylPqN5f4cnNi2HRcfZOu8gbrFIdlsY.png" width="100%">
+</picture>
+
+管理员可分别调整浅色和深色配色，保存前可实时预览效果。 [浅色原图](https://cdn.nodeimage.com/i/ozylPqN5f4cnNi2HRcfZOu8gbrFIdlsY.png) · [深色原图](https://cdn.nodeimage.com/i/qDx2xxosEp7UFQ9alJKuLsIaZTzAp3eP.png)
+
+<details>
+<summary><strong>查看访客版配色中心</strong></summary>
+
+[![访客查看全站浅色和深色配色](https://cdn.nodeimage.com/i/j9V1TJbdPs2r9cjCTT3vBJ7jAybJXHJE.png)](https://cdn.nodeimage.com/i/j9V1TJbdPs2r9cjCTT3vBJ7jAybJXHJE.png)
+
+访客可查看两套配色的色值，只有管理员能修改并保存。
+
+</details>
 
 <details>
 <summary><strong>查看延迟监测中心：任务配置与任务概览</strong></summary>
@@ -70,8 +132,6 @@ Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题。Plus 使用�
 [![Glassmorphism Plus 延迟任务概览预览](https://cdn.nodeimage.com/i/Tah3jwF2c6RkVIg0EJBflMeUi2a91XPF.png)](https://cdn.nodeimage.com/i/Tah3jwF2c6RkVIg0EJBflMeUi2a91XPF.png)
 
 </details>
-
-_以上为已公开的旧版预览，不包含 v3.0.0 配色中心；点击图片可查看原图，具体界面以当前版本为准。_
 
 ---
 
