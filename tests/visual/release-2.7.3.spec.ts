@@ -103,7 +103,7 @@ async function watchLeavingList(page: Page) {
     const cells = Array.from(document.querySelectorAll<HTMLElement>(selector))
     const read = (cell: HTMLElement) => Array.from(cell.querySelectorAll('.grid > span')).map(bar => [bar.getAttribute('title'), bar.firstElementChild?.className])
     const before = cells.map(read)
-    const report = { frames: 0, mutations: 0, disabledWhileConnected: false, changed: [] as number[], detached: false }
+    const report = { pointer: '', frames: 0, mutations: 0, disabledWhileConnected: false, changed: [] as number[], detached: false }
     Object.assign(window, { listLeaveReport: report })
     const observe = () => {
       if (location.pathname === '/')
@@ -131,12 +131,20 @@ async function watchLeavingList(page: Page) {
       observe()
       requestAnimationFrame(frame)
     }
-    requestAnimationFrame(frame)
+    // Arm before input, but do not run a second animation-frame loop while
+    // WebKit is measuring target stability. A trusted pointerdown precedes
+    // the route click; the mutation observer and baseline are already live.
+    document.addEventListener('pointerdown', (event) => {
+      if (!event.isTrusted)
+        return
+      report.pointer = event.pointerType
+      requestAnimationFrame(frame)
+    }, { capture: true, once: true })
   }, cellSelector)
 }
 
 for (const strategy of ['multi', 'legacy'] as const) {
-  test(`list navigation preserves actual ${strategy} bars during leave and resumes on return`, async ({ page }) => {
+  test(`list navigation preserves actual ${strategy} bars during leave and resumes on return`, async ({ page, isMobile }) => {
     const fixture = await installKomariFixture(page, {
       viewMode: 'list',
       hideEarth: true,
@@ -159,14 +167,20 @@ for (const strategy of ['multi', 'legacy'] as const) {
       home.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     await watchLeavingList(page)
     const beforeRequests = fixture.timeline.length
-    await row.getByText('主控-洛杉矶', { exact: true }).click()
+    const title = row.getByText('主控-洛杉矶', { exact: true })
+    await expect(title).toBeVisible()
+    if (isMobile)
+      await title.tap()
+    else
+      await title.click()
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(page.getByText('硬件信息', { exact: true })).toBeVisible()
     // Route content can appear between DOM removal and the observer's next
     // animation frame. Await both, then inspect every recorded leave invariant.
     await expect(cell).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => (window as unknown as { listLeaveReport: { detached: boolean } }).listLeaveReport.detached)).toBe(true)
-    const report = await page.evaluate(() => (window as unknown as { listLeaveReport: { changed: number[], frames: number, detached: boolean, disabledWhileConnected: boolean } }).listLeaveReport)
+    const report = await page.evaluate(() => (window as unknown as { listLeaveReport: { pointer: string, changed: number[], frames: number, detached: boolean, disabledWhileConnected: boolean } }).listLeaveReport)
+    expect(report.pointer).toBe(isMobile ? 'touch' : 'mouse')
     expect(report.detached).toBe(true)
     expect(report.disabledWhileConnected).toBe(true)
     expect(report.frames).toBeGreaterThan(0)
