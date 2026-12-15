@@ -183,32 +183,30 @@ for (const strategy of ['multi', 'legacy'] as const) {
     const beforeRequests = fixture.timeline.length
     const title = row.getByText('主控-洛杉矶', { exact: true })
     await expect(title).toBeVisible()
-    if (isMobile) {
-      // WebKit occasionally closes while locator.tap is polling for stable
-      // bounds. Check stability and hit testing here, then use native touch.
-      await expect(title).toBeEnabled()
-      await expect(title).toBeInViewport()
-      const point = await title.evaluate(async (element) => {
-        const frame = () => new Promise<DOMRect>(resolve => requestAnimationFrame(() => resolve(element.getBoundingClientRect())))
-        const first = await frame()
-        const last = await frame()
-        const x = Math.round(last.left + last.width / 2)
-        const y = Math.round(last.top + last.height / 2)
-        const stable = first.x === last.x && first.y === last.y && first.width === last.width && first.height === last.height
-        const hit = document.elementFromPoint(x, y) === element
-        element.addEventListener('pointerdown', (event) => {
-          Object.assign(window, { listTitleTouched: event.isTrusted && event.target === element })
-        }, { once: true })
-        return { stable, hit, x, y }
-      })
-      expect(point.stable).toBe(true)
-      expect(point.hit).toBe(true)
+    // Check the exact title across frames before either native input.
+    // WebKit can close while locator.click/tap polls for stable bounds.
+    await expect(title).toBeEnabled()
+    await expect(title).toBeInViewport()
+    const point = await title.evaluate(async (element) => {
+      const frame = () => new Promise<DOMRect>(resolve => requestAnimationFrame(() => resolve(element.getBoundingClientRect())))
+      const first = await frame()
+      const last = await frame()
+      const x = Math.round(last.left + last.width / 2)
+      const y = Math.round(last.top + last.height / 2)
+      const stable = first.x === last.x && first.y === last.y && first.width === last.width && first.height === last.height
+      const hit = document.elementFromPoint(x, y) === element
+      element.addEventListener('pointerdown', (event) => {
+        Object.assign(window, { listTitleTouched: event.isTrusted && event.target === element })
+      }, { once: true })
+      return { stable, hit, x, y }
+    })
+    expect(point.stable).toBe(true)
+    expect(point.hit).toBe(true)
+    if (isMobile)
       await page.touchscreen.tap(point.x, point.y)
-      expect(await page.evaluate(() => Reflect.get(window, 'listTitleTouched'))).toBe(true)
-    }
-    else {
-      await title.click()
-    }
+    else
+      await page.mouse.click(point.x, point.y)
+    expect(await page.evaluate(() => Reflect.get(window, 'listTitleTouched'))).toBe(true)
     await expect(page).toHaveURL(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(page.getByText('硬件信息', { exact: true })).toBeVisible()
     // Route content can appear between DOM removal and the observer's next
