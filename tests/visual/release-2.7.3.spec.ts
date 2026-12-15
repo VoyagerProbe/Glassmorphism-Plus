@@ -156,6 +156,64 @@ for (const strategy of ['multi', 'legacy'] as const) {
       ...(strategy === 'multi' ? { nodeCardPingDisplayConfigV3: config } : { nodeCardPingTaskBindings: JSON.stringify({ [PRIMARY_NODE_UUID]: 202 }) }),
       nodeCardPingFixture: { metric: 'valid', thirdSharedTask: true },
     })
+    const probe = (value: string) => process.stdout.write(`entry ${strategy} ${Date.now()} ${value}\n`)
+    page.on('pageerror', error => probe(`page-error ${error.name}`))
+    page.on('crash', () => probe('crash'))
+    page.on('requestfailed', request => probe(`request-failed ${request.resourceType()}`))
+    page.on('response', (response) => {
+      if (response.status() >= 400)
+        probe(`http ${response.status()} ${response.request().resourceType()}`)
+    })
+    page.on('console', (message) => {
+      if (message.text().startsWith('list-probe:'))
+        probe(message.text())
+      else if (['error', 'warning'].includes(message.type()))
+        probe(message.type())
+    })
+    await page.addInitScript(() => {
+      let ticks = 0
+      let frames = 0
+      let last = ''
+      const sample = (reason: string) => {
+        const row = document.querySelector('[role="button"][aria-label="查看节点 主控-洛杉矶 详情"]')
+        const cover = document.querySelector('.loading-cover')
+        const state = [
+          location.pathname === '/' ? 'list' : 'detail',
+          document.readyState,
+          document.visibilityState,
+          cover ? 'cover' : '-',
+          document.querySelector('.app-shell') ? 'shell' : '-',
+          row ? (row.className.match(/node-row-switch-[\w-]+/g) || ['stable']).join(',') : 'absent',
+          row?.querySelectorAll('.grid > span > span[class*="emerald"]').length,
+        ].join('/')
+        if (last !== state || reason !== 'changed') {
+          console.warn('list-probe:', Math.round(performance.now()), reason, state, ticks, frames)
+          last = state
+        }
+      }
+      const observer = new MutationObserver(() => sample('changed'))
+      observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+      const frame = () => {
+        frames++
+        if (frames === 1)
+          sample('frame')
+        if (performance.now() < 8000)
+          requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+      const timer = setInterval(() => {
+        ticks++
+        sample('heartbeat')
+        if (ticks >= 18)
+          clearInterval(timer)
+      }, 500)
+      document.addEventListener('pointerdown', e => sample(`pointer-${e.pointerType}-${e.isTrusted}`), true)
+      document.addEventListener('transitionend', (event) => {
+        if (event.target instanceof HTMLElement && event.target.matches('.loading-cover,.app-shell,[aria-label="查看节点 主控-洛杉矶 详情"]'))
+          sample(`end-${event.propertyName}`)
+      }, true)
+    })
+    probe('goto')
     await page.goto('/')
     const row = page.getByRole('button', { name: '查看节点 主控-洛杉矶 详情', exact: true })
     const cell = row.locator(cellSelector)
@@ -170,6 +228,7 @@ for (const strategy of ['multi', 'legacy'] as const) {
       undefined,
       { polling: 'raf', timeout: 5000 },
     )
+    probe(`ready RPCs=${fixture.timeline.length}`)
     await expect(cell.locator('.grid > span')).toHaveCount(40)
     await expect.poll(() => cell.locator('.grid > span > span[class*="emerald"]').count()).toBeGreaterThan(0)
     const snapshotTime = fixture.now()

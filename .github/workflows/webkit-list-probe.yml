@@ -1,0 +1,84 @@
+name: WebKit entry comparison
+on:
+  push:
+    branches: [diagnostics/webkit-list-98455f6]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [webkit-desktop, webkit-iphone]
+    env:
+      PROJECT: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49471767552
+          name: verified-build
+          path: ${{ runner.temp }}/current
+      - name: Check both immutable test inputs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.0/Glassmorphism-Plus-release-3.1.0.zip -o prior.zip
+          echo "f3faffb346c408e070488bab9b20658d683e5f0f4a7d29cb1ab7f53697fda3f8  prior.zip" | sha256sum -c -
+          echo "caa4f6dc68695d8244377a6d1f7f0369474728edc56c826508b484b04c34bb23  current/Glassmorphism-Plus-release-3.1.1.zip" | sha256sum -c -
+          unzip -q prior.zip 'dist/*' -d previous
+          unzip -q current/Glassmorphism-Plus-release-3.1.1.zip 'dist/*' -d current
+          cd "$GITHUB_WORKSPACE"
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps webkit
+          node --version
+          bunx playwright --version
+          nproc
+          cat /sys/fs/cgroup/{cpu.max,memory.max}
+      - name: Observe the original sequence, a fresh process and the renderer CPU budget
+        run: |
+          set -euo pipefail
+          failed=0
+          sample() {
+            while true; do
+              date -u +%s%3N
+              ps -eo pid,comm,nlwp,stat,etimes,time,pcpu,rss,wchan:24 | grep -Ei 'WebKit|MiniBrowser|WPEDriver|Headless|WebProcess' || true
+              cat /sys/fs/cgroup/memory.events
+              sleep 1
+            done
+          }
+          mkdir evidence
+          sample > evidence/processes.log &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          for mode in sequence isolated single-thread; do
+            for version in previous current; do
+              if [[ "$mode" == single-thread ]]; then export LP_NUM_THREADS=1; fi
+              group="$version-$mode"
+              ln -sfn "$RUNNER_TEMP/$version/dist" dist
+              args=(tests/visual/release-2.7.3.spec.ts --project "$PROJECT" --output "evidence/$group")
+              if [[ "$mode" == isolated ]]; then args+=(--grep 'list navigation preserves actual legacy'); fi
+              echo "BEGIN $group"
+              if ! bun run test:webkit "${args[@]}" 2>&1 | tee "evidence/$group.log"; then failed=1; fi
+              echo "END $group"
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: evidence-${{ matrix.project }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 5
