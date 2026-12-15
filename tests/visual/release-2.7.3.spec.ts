@@ -1,6 +1,21 @@
 import type { Locator, Page } from '@playwright/test'
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { installKomariFixture, PRIMARY_NODE_UUID } from './fixtures/komari'
+
+// Linux WPE can crash between the final row transition and the next frame
+// on both releases. Limit Mesa's software raster workers for this spec only;
+// keep the actual animations, input, frame checks and deadlines unchanged.
+test.use({
+  launchOptions: async ({ browserName, launchOptions }, use) => {
+    if (browserName !== 'webkit' || process.platform !== 'linux')
+      return use(launchOptions)
+    await use({
+      ...launchOptions,
+      env: { ...(launchOptions.env ?? process.env), LP_NUM_THREADS: '1' },
+    })
+  },
+})
 
 const config = JSON.stringify({ schemaVersion: 3, global: { threeNetworkEnabled: true, taskIds: [101, 202, 303] }, nodes: {} })
 const cellSelector = 'button[aria-label="打开延迟和丢包监测"]'

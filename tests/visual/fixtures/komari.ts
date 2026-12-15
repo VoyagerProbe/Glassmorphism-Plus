@@ -384,7 +384,9 @@ function getFixturePingTaskIds(
   return availableTaskIds.filter(id => !omittedTaskIds.includes(id))
 }
 
-function getFixtureEntityIds(payload: Record<string, unknown>): string[] {
+function getFixtureEntityIds(payload: Record<string, unknown> | undefined): string[] {
+  if (payload === undefined)
+    throw new TypeError('Missing Ping RPC parameters in list fixture')
   const batchIds = Array.isArray(payload.entity_ids)
     ? payload.entity_ids.filter((value): value is string => typeof value === 'string' && value.length > 0)
     : []
