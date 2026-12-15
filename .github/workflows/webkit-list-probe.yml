@@ -45,7 +45,7 @@ jobs:
           node --version
           bunx playwright --version
           nproc
-          cat /sys/fs/cgroup/{cpu.max,memory.max}
+          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
       - name: Observe the original sequence, a fresh process and the renderer CPU budget
         run: |
           set -euo pipefail
@@ -54,7 +54,8 @@ jobs:
             while true; do
               date -u +%s%3N
               ps -eo pid,comm,nlwp,stat,etimes,time,pcpu,rss,wchan:24 | grep -Ei 'WebKit|MiniBrowser|WPEDriver|Headless|WebProcess' || true
-              cat /sys/fs/cgroup/memory.events
+              grep -E '^(MemAvailable|SwapFree):' /proc/meminfo
+              grep '^oom_kill ' /proc/vmstat
               sleep 1
             done
           }
