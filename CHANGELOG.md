@@ -2,6 +2,10 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
+## [3.1.1]（尚未发布）
+
+- 当前源码正在验证，正式安装包仍为 v3.1.0。
+
 ## [3.1.0] - 2026-12-13（正式发布）
 
 ### 首页延迟趋势曲线优化

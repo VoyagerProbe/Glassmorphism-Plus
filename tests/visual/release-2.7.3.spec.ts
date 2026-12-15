@@ -167,7 +167,16 @@ for (const strategy of ['multi', 'legacy'] as const) {
       home.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     // The rows enter after the home view, with a separate stagger and
     // transform. Do not start the leave measurement on a moving row.
-    await expect(row).not.toHaveClass(/\bnode-row-switch-(?:enter-active|enter-from|move)\b/)
+    // Watch the actual row in the rendering loop. Recalculating every
+    // accessible name during the stagger can stall mobile WebKit.
+    const entering = await row.elementHandle()
+    await page.waitForFunction(
+      element => element.isConnected && !/\bnode-row-switch-(?:enter-active|enter-from|move)\b/.test(element.className),
+      entering,
+      { polling: 'raf', timeout: 5000 },
+    )
+    await entering.dispose()
+    expect(await row.evaluate(element => element.className)).not.toMatch(/\bnode-row-switch-(?:enter-active|enter-from|move)\b/)
     await expect.poll(() => row.evaluate(element =>
       element.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     await watchLeavingList(page)

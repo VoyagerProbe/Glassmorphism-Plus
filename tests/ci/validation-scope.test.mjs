@@ -77,6 +77,13 @@ it('runtime notes precede docs; executable tests target exactly their files', ()
   assert.equal(plan([], 'full').webkit, '.*')
   assert.match(plan(files('src/utils/nodeCardPingModes.ts')).webkit, /card-windows/)
   assert.equal(plan(files(...docs)).webkit, '')
+  const versions = plan([{ path: 'tests/visual/release-2.7.2.spec.ts', deleted: true }, ...files('tests/visual/release-2.7.3.spec.ts', 'tests/visual/visual.spec.ts')])
+  assert.equal(versions.grep, '.*')
+  assert(versions.build && versions.config)
+  assert.match('webkit-iphone release-2.7.3.spec.ts bars', new RegExp(versions.webkit))
+  assert.match('webkit-desktop visual.spec.ts body', new RegExp(versions.webkit))
+  assert.doesNotMatch('webkit-iphone release-2x7x3.spec.ts bars', new RegExp(versions.webkit))
+  assert.doesNotMatch('webkit-iphone release-2.7.2.spec.ts bars', new RegExp(versions.webkit))
 })
 
 it('the actual validation-result rejects a failed, skipped, cancelled or absent selected lane', () => {

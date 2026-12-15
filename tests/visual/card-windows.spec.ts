@@ -1334,9 +1334,17 @@ test('trend lighting follows measured loss, and outage labels fit the visible sp
     await expect(short.first()).toHaveAttribute('y', '14')
     await expect(monitor.locator('[data-task="202"] text:visible')).toHaveCount(1)
     await expect(long).toBeVisible()
-    const span = await long.evaluate(el => el.getBoundingClientRect().width)
-    await expect(long).toHaveAttribute('y', span > 32 ? '5' : '14')
     await expect(monitor.locator('[data-task="303"] text:visible')).toHaveText('50m')
+    // The same label has a different advance across platform fonts. Check
+    // the usable space between the actual strokes, not just the tint width.
+    await expect.poll(() => long.evaluate((el) => {
+      const path = el.parentElement!.querySelector('path')!
+      const text = el.parentElement!.querySelector('text')!
+      const clearWidth = path.getBBox().width - Number.parseFloat(getComputedStyle(path).strokeWidth)
+      const fits = el.getBoundingClientRect().width > 32 && clearWidth >= text.getComputedTextLength() + 4
+      return el.getAttribute('y') === (fits ? '5' : '14')
+        && Number(text.getAttribute('y')) === (fits ? el.closest('svg')!.getBoundingClientRect().height / 2 + 4 : 11)
+    })).toBe(true)
     const shortPlot = monitor.locator('[data-task="202"]').getByRole('slider')
     await shortPlot.press('Home')
     await shortPlot.press('ArrowRight')

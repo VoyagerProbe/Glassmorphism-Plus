@@ -22,6 +22,7 @@ const patterns = {
   notes: /^src\/(?:release-notes\/.*\.md|components\/(?:Footer|VersionNotes)\.vue|utils\/releaseNotes\.ts)$/,
   windows: /^src\/(?:services\/cardSeries|utils\/cardProbeTotals|composables\/usePingCursor)\.ts$/,
   spec: /^tests\/visual\/([\w-]+)\.spec\.ts$/,
+  versionSpec: /^tests\/visual\/(release-\d+\.\d+\.\d+)\.spec\.ts$/,
   stripStyles: /^ *(?:\.dark )?\.node-card-ping-(?:marker|trend-label|task-(?:name|header|identity)|summary)[^\n{},]*\{[^{}]*\}\s*/gm,
   qaCommand: /^(?:test:|lint(?:$|:))/,
   docs: /^(?:[^/]+\.md|docs\/.*\.md|src\/AGENTS\.md)$/,
@@ -93,13 +94,18 @@ export function plan(changed, mode = 'auto') {
         add('windows', 'bindings', 'komari')
         continue
       }
-      const spec = patterns.spec.exec(path)
+      // Keep the existing Chromium sweep for versioned specs. WebKit also
+      // needs the changed file; escape its literal version separators.
+      const versionSpec = patterns.versionSpec.exec(path)
+      if (versionSpec)
+        add('visual')
+      const spec = versionSpec ?? patterns.spec.exec(path)
       if (spec) {
         // Never interpolate an arbitrary file name into a regex or job output.
         if (deleted)
           add('quality', 'config')
         else
-          specs.add(`(?:^|[ /\\\\])${spec[1]}\\.spec\\.ts(?: |$)`)
+          specs.add(`(?:^|[ /\\\\])${spec[1].replaceAll('.', '\\.')}\\.spec\\.ts(?: |$)`)
         continue
       }
       if (patterns.docs.test(path))

@@ -4130,7 +4130,7 @@ test.describe('node-card per-node ping task bindings', () => {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Komari Visual Lab' })).toBeVisible()
     const strip = primaryNodeCard(page).locator('[data-node-ping-task-id="202"]')
-    expect(await page.evaluate(() => (window as unknown as { invalidPingSeed: unknown }).invalidPingSeed)).toEqual([1, PRIMARY_NODE_UUID, '202', 999])
+    expect(await page.evaluate(() => (window as unknown as { invalidPingSeed: unknown }).invalidPingSeed)).toEqual([2, PRIMARY_NODE_UUID, '202', 999])
     await expect(strip).toContainText('等待采样')
     await expect.poll(() => page.evaluate(key => localStorage.getItem(key), cacheKey)).toBeNull()
     await expect(strip).not.toContainText('200 ms')

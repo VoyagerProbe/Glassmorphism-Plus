@@ -291,14 +291,14 @@ function installRpcHarness(runtime: CoordinatorRuntime): RpcHarness {
   const originalDocument = (globalThis as Record<string, unknown>).document
   const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage
   const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const originalLocationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location')
   const originalDateNow = Date.now
   const clock = { now: FIXED_NOW }
   const calls: RpcHarness['calls'] = []
   const modes = new Map<string, PairMode>()
   const legacyFailures = new Set<string>()
   const rejectBatch = { value: false }
-  const windowTarget = new EventTarget() as EventTarget & { location: { origin: string } }
-  windowTarget.location = { origin: 'http://127.0.0.1:4173' }
+  const windowTarget = Object.assign(new EventTarget(), { location: new URL('http://127.0.0.1:4173/') })
   const documentTarget = new EventTarget() as EventTarget & { visibilityState: string }
   documentTarget.visibilityState = 'visible'
   const navigatorState = { onLine: true }
@@ -310,6 +310,7 @@ function installRpcHarness(runtime: CoordinatorRuntime): RpcHarness {
     localStorage: new MemoryStorage(),
   })
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorState })
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: windowTarget.location })
   Date.now = () => clock.now
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -466,6 +467,10 @@ function installRpcHarness(runtime: CoordinatorRuntime): RpcHarness {
       runtime.resetSharedRpc()
       globalThis.fetch = originalFetch
       Date.now = originalDateNow
+      if (originalLocationDescriptor)
+        Object.defineProperty(globalThis, 'location', originalLocationDescriptor)
+      else
+        Reflect.deleteProperty(globalThis, 'location')
       if (originalWindow === undefined)
         delete (globalThis as Record<string, unknown>).window
       else
