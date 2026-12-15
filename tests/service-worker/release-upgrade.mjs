@@ -45,7 +45,21 @@ async function main() {
       type: 'select',
       default: '传统',
       options: '传统,延迟趋势,事件表',
-      help: '传统保留双排色块，延迟趋势按 2 分钟绘制近 1 小时的曲线并列出最近两次异常，事件表按时段查看异常。仅影响首页节点卡片，不改变任务绑定。',
+      help: '传统显示最近 1 小时的延迟和丢包色块。延迟趋势和事件表的回看时长可分别设置。仅影响首页节点卡片，不改变任务绑定。',
+    }, {
+      key: 'nodeCardPingTrendHours',
+      name: '延迟趋势展示时长',
+      type: 'select',
+      default: '3 小时',
+      options: '1 小时,2 小时,3 小时,4 小时,6 小时',
+      help: '回看 1、2、3、4、6 小时时，每个数据点分别统计 2、2、3、4、5 分钟的探测结果。默认回看 3 小时。',
+    }, {
+      key: 'nodeCardPingEventHours',
+      name: '事件表展示时长',
+      type: 'select',
+      default: '6 小时',
+      options: '1 小时,4 小时,6 小时,8 小时,10 小时',
+      help: '各档均显示 20 根概览柱。最长回看 10 小时，每柱 30 分钟，异常记录仍按 3 分钟列出。',
     })
     assert.deepEqual(installedManifest.configuration, expectedConfiguration, 'Preserved schema with documented help and Ping mode')
     assert.equal(digest(files.get('LICENSE')), digest(readFileSync(resolve(project, 'LICENSE'))))
@@ -109,13 +123,16 @@ async function main() {
     const beforeStorage = await page.evaluate(() => ({ favorites: localStorage.getItem('theme:favorite-nodes:v1'), themeMode: localStorage.getItem('themeMode') }))
     await lab.upload(installer)
     await feed()
-    assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, { nodeCardPingDisplayMode: '传统', ...beforeSettings })
+    assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, { nodeCardPingDisplayMode: '传统', nodeCardPingTrendHours: '3 小时', nodeCardPingEventHours: '6 小时', ...beforeSettings })
     assert.deepEqual(readdirSync(resolve(lab.root, 'data/theme')).filter(name => name.toLowerCase() === 'glassmorphism-plus'), ['glassmorphism-plus'])
     for (const [name, bytes] of files)
       assert.equal(digest(readFileSync(resolve(lab.root, 'data/theme/glassmorphism-plus', name))), digest(bytes), `Installed file parity: ${name}`)
     const nav = await page.reload()
     assert.equal(nav.fromServiceWorker(), false)
     await expect(page.locator('footer')).toContainText(`v${manifest.version} · VoyagerProbe`)
+    await page.locator('[data-notes-trigger]').click()
+    await expect(page.locator('[data-version-notes]')).toContainText(`Glassmorphism Plus v${manifest.version}`)
+    await page.keyboard.press('Escape')
     assert.notEqual(await page.locator('script[type="module"][src]').first().getAttribute('src'), beforeEntry)
     await expect(page.getByRole('button', { name: '取消收藏 Synthetic upgrade node', exact: true })).toBeVisible()
     assert.deepEqual(await page.evaluate(() => ({ favorites: localStorage.getItem('theme:favorite-nodes:v1'), themeMode: localStorage.getItem('themeMode') })), beforeStorage)

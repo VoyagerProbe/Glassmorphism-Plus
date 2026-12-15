@@ -66,6 +66,12 @@ def source():
     print(json.dumps({'files': len(files), 'staged': len(staged)}))
 
 
+def notes_hash(raw):
+    body = raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n').removesuffix('\n')
+    require(bool(body.strip()) and not body.startswith('\ufeff'), 'Empty or BOM-prefixed notes')
+    return sha(body.encode())
+
+
 def installer(args):
     archive = args.zip
     raw = archive.read_bytes()
@@ -132,6 +138,14 @@ def installer(args):
     require(set(inputs) <= files.keys() and {'dist/sw.js', 'dist/licenses/iconpark-apache-2.0.txt',
             'dist/index.html'} <= files.keys(), 'Incomplete installer')
     require(b'<script' in files['dist/index.html'] and refs and refs <= files.keys(), 'Missing entry or chunk')
+    canonical = Path(f'src/release-notes/v{version}.md').read_bytes()
+    body_sha = notes_hash(canonical)
+    if args.notes:
+        require(notes_hash(args.notes.read_bytes()) == body_sha, 'Release body differs from bundled source')
+    text = canonical.decode().replace('\r\n', '\n').replace('\r', '\n').removesuffix('\n')
+    literals = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode()}
+    require(any(literal in files[ref] for ref in refs if ref.endswith('.js') for literal in literals),
+            'Current Markdown absent from referenced runtime code')
     if args.extract:
         args.extract.mkdir(exist_ok=False)
         for name, data in files.items():
@@ -141,7 +155,7 @@ def installer(args):
                 output.write(data)
             require(dest.read_bytes() == data, 'Extraction mismatch')
     print(json.dumps({'version': version, 'files': len(files), 'references': len(refs),
-                      'bytes': len(raw), 'sha256': digest}))
+                      'bytes': len(raw), 'sha256': digest, 'notesSha256': body_sha}))
 
 
 if __name__ == '__main__':

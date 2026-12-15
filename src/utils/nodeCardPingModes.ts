@@ -1,7 +1,8 @@
 import type { NodeCardPingHistoryPoint, NodeCardPingPairSnapshot } from '@/types/node-card-ping'
-import { CACHE_CONFIG } from '@/constants/cache'
+import type { CardWindow } from '@/utils/pingTime'
+import { combineTotals, readings } from '@/utils/cardProbeTotals'
 import { formatDateTime } from '@/utils/helper'
-import { latencyBucketSeverity } from '@/utils/nodeCardPingPresentation'
+import { classifyNodeCardLatency, latencyBucketSeverity } from '@/utils/nodeCardPingPresentation'
 import { describePingTask, formatPingLoss } from '@/utils/pingTaskSummary'
 import { createCardPingWindow, parsePingTimestampMs } from '@/utils/pingTime'
 
@@ -19,25 +20,11 @@ export interface PingLane {
   unavailable?: string
   vacant?: boolean
   snapshot?: NodeCardPingPairSnapshot
-  aggregate?: Pick<NodeCardPingPairSnapshot, 'history' | 'avgLatency' | 'avgLoss' | 'stale' | 'status'>
+
 }
 
 function timeLabel(ms: number, format = 'HH:mm') {
   return formatDateTime(new Date(ms), format)
-}
-
-// An unbound node summary owns its own intervals, not a set of tasks.
-function readWindow(lane: PingLane, count: number) {
-  if (!lane.aggregate)
-    return null
-  const starts = [...new Set(lane.aggregate.history.map(p => Date.parse(p.time)).filter(Number.isFinite))].sort((a, b) => a - b)
-  if (starts.length !== count)
-    return null
-  const start = starts[0]!
-  const width = starts[1]! - start
-  if (!starts.every((ms, i) => ms === start + i * width))
-    return null
-  return { start, end: start + width * count }
 }
 
 interface Interval {
@@ -85,7 +72,8 @@ function projectBucket(period: Interval | undefined, point: NodeCardPingHistoryP
   // reading, a cold query or a pre-activation slot cannot establish absence.
   const confirmedMissing = eligible && !failed && !outage
     && point?.latencyState === 'confirmed-missing' && point.lossState === 'confirmed-missing'
-  const mark = markFor(loss, confirmedMissing, outage)
+  const peakLoss = point?.totals?.loss.high
+  const mark = markFor(loss ?? (peakLoss && peakLoss > 0 ? peakLoss * 100 : null), confirmedMissing, outage)
   const observed = latency !== null || loss !== null
   const latencyLabel = confirmedMissing ? missingLabel : latencyText(latency, outage)
   const lossLabel = confirmedMissing ? missingLabel : formatPingLoss(loss)
@@ -94,6 +82,7 @@ function projectBucket(period: Interval | undefined, point: NodeCardPingHistoryP
     : `${lossLabel} · ${latencyLabel}`
   return {
     period,
+    totals: point?.totals,
     latency,
     loss,
     observed,
@@ -131,6 +120,62 @@ function currentSample(point: NodeCardPingHistoryPoint | undefined, period: Inte
 type Bucket = ReturnType<typeof projectBucket>
 export type PingEvent = Bucket & { period: Interval, id: string, index: number, name: string }
 
+export type PingSelection = Interval & { detail: boolean }
+
+// Match absolute times: one overview can cover several records, even across midnight.
+export function matchesPingEvent(selection: PingSelection | null, period: Interval | undefined) {
+  if (!selection || !period || !(selection.start < selection.end && period.start < period.end))
+    return false
+  if (selection.detail)
+    return period.start === selection.start && period.end === selection.end
+  return period.start >= selection.start && period.end <= selection.end
+}
+
+function spanPeriod(first: Interval, last: Interval) {
+  return {
+    start: first.start,
+    end: last.end,
+    label: `${first.label.split('–')[0]}–${last.label.split('–')[1]}`,
+    full: `${first.full.split(' 至 ')[0]} 至 ${last.full.split(' 至 ')[1]}`,
+  }
+}
+
+// A marker describes an incident *within* the column, not its duration.
+// Only uniform evidence across all three-minute cells fills a whole well.
+export function overview(cells: Bucket[]): Bucket {
+  const first = cells[0]!
+  if (cells.length === 1)
+    return first
+  const period = spanPeriod(first.period!, cells.at(-1)!.period!)
+  const totals = combineTotals(cells)
+  const { latency, loss } = readings(totals)
+  const missing = cells.every(cell => cell.confirmedMissing)
+  const outage = cells.every(cell => cell.mark === 'outage')
+  const priority: PingMark[] = ['outage', 'major', 'minor', 'missing']
+  const mark = priority.find(kind => cells.some(cell => cell.mark === kind))
+    ?? (cells.every(cell => cell.mark === 'ok') ? 'ok' : 'waiting')
+  const latencyLabel = missing ? first.latencyLabel : latencyText(latency, outage)
+  const lossLabel = missing ? first.lossLabel : formatPingLoss(loss)
+  const detail = [
+    `${lossLabel} · ${latencyLabel}`,
+    ...cells.map(cell => `${cell.period!.full}：${cell.detail}`),
+  ].join('\n')
+  return {
+    period,
+    totals,
+    latency,
+    loss,
+    latencyLabel,
+    lossLabel,
+    mark,
+    detail,
+    observed: cells.some(cell => cell.observed),
+    confirmedMissing: missing,
+    severity: outage ? 'unreachable' : classifyNodeCardLatency(latency),
+    ...pingValueTones(outage, loss, missing),
+  }
+}
+
 interface EventWindow {
   since: number
   revision: number
@@ -156,7 +201,7 @@ function eventWindow(lane: PingLane, buckets: Bucket[], now: number, prior?: Eve
     const previous = replace ? undefined : prior?.confirmed.get(period.start)
     const incident = mark === 'outage' || mark === 'major' || mark === 'minor'
     const missing = bucket.confirmedMissing && snapshot?.canConfirmMissing
-      && period.start >= since && period.end <= now
+      && period.start >= Math.max(since, snapshot.coverageStart ?? 0) && period.end <= now
     const normal = mark === 'ok' && bucket.latency !== null && bucket.loss === 0
     const newer = !previous || (!failed && revision >= (prior?.revision ?? 0))
     let reading: Bucket
@@ -182,7 +227,7 @@ function eventWindow(lane: PingLane, buckets: Bucket[], now: number, prior?: Eve
 function isCollecting(lane: PingLane, target: Interval, now: number, point?: NodeCardPingHistoryPoint) {
   const snapshot = lane.snapshot
   if (!snapshot || snapshot.taskIntervalMs <= 0
-    || snapshot.nodeUuid !== lane.nodeUuid || snapshot.taskId !== String(lane.taskId)
+    || snapshot.nodeUuid !== lane.nodeUuid || snapshot.taskId !== String(lane.taskId ?? 'all')
     || (lane.createdAt ?? 0) > now || now < target.start || now >= target.end) {
     return false
   }
@@ -197,12 +242,11 @@ function isCollecting(lane: PingLane, target: Interval, now: number, point?: Nod
   return snapshot.windowEnd === target.end && point?.latencyState === 'pending' && point.lossState === 'pending'
 }
 
-function projectLane(lane: PingLane, periods: Interval[], count: number, online: boolean, missingLabel: string, eventTime?: number, prior?: EventWindow) {
-  const data = lane.snapshot ?? lane.aggregate
+function projectLane(lane: PingLane, periods: Interval[], spec: CardWindow, online: boolean, missingLabel: string, eventTime?: number, prior?: EventWindow) {
+  const { bucketCount: count, groupSize } = spec
+  const data = lane.snapshot
   const current = describePingTask(lane.snapshot)
   const failed = !!lane.snapshot?.error || data?.status === 'error'
-  // Task buckets have a fixed duration within a snapshot. The standalone
-  // aggregate already supplies its own validated, equally spaced periods.
   const width = lane.snapshot && (lane.snapshot.windowEnd - lane.snapshot.windowStart) / count
   const lookup = new Map(data?.history.map(point => [Date.parse(point.time), point] as const))
   const canConfirm = !lane.unavailable && !lane.vacant && (!lane.snapshot || lane.snapshot.canConfirmMissing)
@@ -216,7 +260,7 @@ function projectLane(lane: PingLane, periods: Interval[], count: number, online:
   })
   const target = periods.at(-1)
   function sampleState() {
-    if (lane.taskId === undefined || !target || lane.unavailable)
+    if (!lane.nodeUuid || !target || lane.unavailable)
       return 'unbound'
     if (!online)
       return 'offline'
@@ -226,13 +270,16 @@ function projectLane(lane: PingLane, periods: Interval[], count: number, online:
     return currentSample(point, target, failed)
   }
   const sample = sampleState()
-  const events = eventTime !== undefined && lane.taskId !== undefined && !lane.unavailable
+  const events = eventTime !== undefined && lane.nodeUuid !== undefined && !lane.unavailable
     ? eventWindow(lane, buckets, eventTime, prior)
     : undefined
   const eventPending = sample === 'waiting' && eventTime !== undefined && !!target
     && !events?.confirmed.has(target.start) && width === target.end - target.start
     && isCollecting(lane, target, eventTime, lookup.get(target.start))
   const hasSamples = buckets.some(bucket => bucket.observed)
+  const healthy = buckets.some(bucket => bucket.latency !== null && bucket.loss === 0)
+    && !buckets.some(bucket => bucket.confirmedMissing || (bucket.loss ?? 0) > 0)
+    && !failed
   const records = events?.records ?? buckets.flatMap((bucket, index) => {
     if (!bucket.period || !hasSamples || bucket.mark === 'ok' || bucket.mark === 'waiting' || bucket.mark === 'missing')
       return []
@@ -251,19 +298,17 @@ function projectLane(lane: PingLane, periods: Interval[], count: number, online:
   const lossCount = incidents.length
   const latest = incidents.slice(-2)
 
-  // Summary values come from the existing stats service, not a mean of
-  // percentages or a count of highlighted cells. While the display clock
-  // leads an in-flight refresh by one slot, retain the last known overview.
+  // Recompute over the visible half-open interval, even if the shared
+  // clock has rolled forward while a refresh is still in flight.
   const sameWindow = !lane.snapshot || (lane.snapshot.windowStart === periods[0]?.start
     && lane.snapshot.windowEnd === periods.at(-1)?.end)
-  const keepOverview = sameWindow || (hasSamples && lane.snapshot?.windowEnd === target?.start)
-  const avgLoss = keepOverview ? metric(data?.avgLoss, 100) : null
-  const avgLatency = keepOverview ? metric(data?.avgLatency) : null
+  const { loss: avgLoss, latency: avgLatency } = readings(combineTotals(buckets))
   // Inspect the complete grid, including any unresolved last period.
   const allMissing = sameWindow && !hasSamples && avgLatency === null && avgLoss === null
     && data?.status !== 'pending' && buckets.some(b => b.confirmedMissing)
     && buckets.every(b => b.confirmedMissing || (b.period && b.period.start < (lane.createdAt ?? 0)))
   const unreachable = avgLoss === 100 && avgLatency === null && hasSamples
+    && buckets.every(cell => cell.mark === 'outage')
   const summary = {
     ...pingValueTones(unreachable, avgLoss, allMissing),
     mark: markFor(avgLoss, allMissing, unreachable),
@@ -291,13 +336,18 @@ function projectLane(lane: PingLane, periods: Interval[], count: number, online:
     current,
     gapLabel: allMissing ? missingLabel : undefined,
     summary,
-    buckets,
+    spec,
+    details: buckets,
+    buckets: groupSize === 1
+      ? buckets
+      : Array.from({ length: spec.columns }, (_, i) => overview(buckets.slice(i * groupSize, (i + 1) * groupSize))),
     events,
     eventPending,
     records,
     latest,
     hideStatus,
     lossCount,
+    healthy,
     state,
     sample,
   }
@@ -331,59 +381,33 @@ function eventConclusion(rows: PingRow[]) {
     return blocked.unavailable
   if (rows.some(row => row.sample === 'offline'))
     return '离线'
-  if (!rows.some(row => row.taskId !== undefined))
+  if (!rows.some(row => row.nodeUuid))
     return rows.find(row => row.vacant)?.unavailable ?? ''
   return rows.some(row => row.events?.confirmed.size) ? 'healthy' : ''
 }
 
-export function projectPingLanes(lanes: PingLane[], mode: PingView, now: number, online: boolean, previous: PingRow[] = [], missingLabel = '无采样') {
-  const count = mode === 'timeline'
-    ? CACHE_CONFIG.nodePingSummary.trendBucketCount
-    : CACHE_CONFIG.nodePingSummary.historyBucketCount
-  function previousLane(lane: PingLane) {
-    const row = previous.find(item => item.key === lane.key && item.nodeUuid === lane.nodeUuid && item.taskId === lane.taskId)
-    if (!row || mode !== 'events')
-      return row
-    if (lane.unavailable || row.eventSession !== lane.eventSession || row.createdAt !== lane.createdAt
-      || row.intervalSeconds !== lane.intervalSeconds
-      || (lane.snapshot && row.snapshot && row.snapshot.taskIntervalMs !== lane.snapshot.taskIntervalMs)) {
-      return undefined
-    }
-    return row
+// Cards share one formatted time axis. It contains no readings, session
+// information or node identifiers, and holds at most one window per view.
+const axes = new Map<CardWindow['mode'], {
+  start: number
+  end: number
+  step: number
+  groupSize: number
+  periods: Interval[]
+  columns: Interval[]
+  ticks: string[]
+  rangeTitle: string
+  rangeLabel?: string
+}>()
+
+function axis(now: number, spec: CardWindow) {
+  const { bucketCount: count, groupSize } = spec
+  const window = createCardPingWindow(now, spec)
+  const cached = axes.get(spec.mode)
+  if (cached && window && cached.start === window.start && cached.end === window.end
+    && cached.step === spec.step && cached.groupSize === groupSize) {
+    return cached
   }
-  // An offscreen card may still hold the other mode's previous snapshot.
-  // Never reinterpret its slot starts as samples of this projection.
-  const compatible = lanes.map((lane) => {
-    if (mode === 'events' && lane.snapshot && (lane.snapshot.nodeUuid !== lane.nodeUuid
-      || lane.snapshot.taskId !== String(lane.taskId) || lane.unavailable)) {
-      return { ...lane, snapshot: undefined }
-    }
-    const history = (lane.snapshot ?? lane.aggregate)?.history
-    if (history?.length && history.length !== count)
-      return { ...lane, snapshot: undefined, aggregate: undefined }
-    // Release/re-subscribe may straddle a request. Ignore a late result
-    // only for this exact node, binding and query width; never join by name.
-    const next = lane.snapshot
-    const prior = previousLane(lane)?.snapshot
-    const resubscribing = next?.status === 'pending' && !next.fetchedAt && !next.history.length
-    if ((!next || resubscribing) && mode === 'events' && !lane.unavailable && prior?.history.length === count
-      && prior.nodeUuid === lane.nodeUuid && prior.taskId === String(lane.taskId)) {
-      return { ...lane, snapshot: prior }
-    }
-    if (next && prior && prior.nodeUuid === next.nodeUuid && prior.taskId === next.taskId
-      && prior.history.length === count && prior.windowEnd - prior.windowStart === next.windowEnd - next.windowStart
-      && (mode === 'events'
-        ? prior.windowEnd > next.windowEnd || (prior.windowEnd === next.windowEnd && next.fetchedAt > 0 && prior.fetchedAt > next.fetchedAt)
-        : prior.fetchedAt > next.fetchedAt && prior.windowEnd >= next.windowEnd)) {
-      return { ...lane, snapshot: prior }
-    }
-    return lane
-  })
-  // Shift immediately at the same half-open boundary as the coordinator.
-  // A late snapshot can fill overlapping history, never the new last slot.
-  const window = compatible.some(lane => lane.taskId !== undefined)
-    ? createCardPingWindow(now, 1, count)
-    : compatible.map(lane => readWindow(lane, count)).find(Boolean)
   const periods: Interval[] = []
   const ticks: string[] = []
   let rangeLabel: string | undefined
@@ -402,7 +426,7 @@ export function projectPingLanes(lanes: PingLane[], mode: PingView, now: number,
       label: `${a.label}–${b.label}`,
       full: `${a.full} 至 ${b.full}`,
     })
-    // Quarter hours are time positions, not necessarily bucket boundaries.
+    // Quarters are time positions, not necessarily bucket boundaries.
     for (let i = 0; i <= 4; i++)
       ticks.push(timeLabel(start + (end - start) * i / 4, width % 60000 ? 'HH:mm:ss' : 'HH:mm'))
     for (const [i, edge] of edges.entries()) {
@@ -411,13 +435,71 @@ export function projectPingLanes(lanes: PingLane[], mode: PingView, now: number,
         periods.push(span(edge, next))
     }
     const range = span(edges[0]!, edges[count]!)
-    const duration = (end - start) / 60000
-    rangeLabel = `${range.label} · ${duration === 60 ? '1 小时' : `${duration} 分钟`}`
+    rangeLabel = `${range.label} · ${spec.hours} 小时`
     rangeTitle = range.full
   }
+  const columns = groupSize === 1
+    ? periods
+    : periods.filter((_, i) => i % groupSize === 0).map((p, i) => spanPeriod(p, periods[(i + 1) * groupSize - 1]!))
+  const result = { step: spec.step, groupSize, start: window?.start ?? 0, end: window?.end ?? 0, periods, columns, ticks, rangeTitle, rangeLabel }
+  if (window)
+    axes.set(spec.mode, result)
+  return result
+}
+
+export function projectPingLanes(lanes: PingLane[], spec: CardWindow, now: number, online: boolean, previous: PingRow[] = [], missingLabel = '无采样') {
+  const { mode, bucketCount: count } = spec
+  function previousLane(lane: PingLane) {
+    const row = previous.find(item => item.key === lane.key && item.nodeUuid === lane.nodeUuid && item.taskId === lane.taskId)
+    if (!row || row.spec.mode !== mode || row.spec.hours !== spec.hours
+      || row.spec.step !== spec.step || row.spec.groupSize !== spec.groupSize) {
+      return undefined
+    }
+    if (lane.unavailable || row.eventSession !== lane.eventSession || row.createdAt !== lane.createdAt
+      || row.intervalSeconds !== lane.intervalSeconds
+      || (lane.snapshot && row.snapshot && row.snapshot.taskIntervalMs !== lane.snapshot.taskIntervalMs)) {
+      return undefined
+    }
+    return row
+  }
+  // An offscreen card may still hold the other mode's previous snapshot.
+  // Never reinterpret its slot starts as samples of this projection.
+  const compatible = lanes.map((lane) => {
+    if (lane.snapshot && (lane.snapshot.spec?.mode !== mode || lane.snapshot.spec.hours !== spec.hours
+      || lane.snapshot.spec.step !== spec.step || lane.snapshot.spec.groupSize !== spec.groupSize
+      || lane.snapshot.nodeUuid !== lane.nodeUuid
+      || lane.snapshot.taskId !== String(lane.taskId ?? 'all') || lane.unavailable)) {
+      return { ...lane, snapshot: undefined }
+    }
+    const history = lane.snapshot?.history
+    if (history?.length && history.length !== count)
+      return { ...lane, snapshot: undefined }
+    // Release/re-subscribe may straddle a request. Ignore a late result
+    // only for this exact node, binding and query width; never join by name.
+    const next = lane.snapshot
+    const prior = previousLane(lane)?.snapshot
+    const resubscribing = next?.status === 'pending' && !next.fetchedAt && !next.history.length
+    if ((!next || resubscribing) && mode === 'events' && !lane.unavailable && prior?.history.length === count
+      && prior.nodeUuid === lane.nodeUuid && prior.taskId === String(lane.taskId ?? 'all')) {
+      return { ...lane, snapshot: prior }
+    }
+    if (next && prior && prior.nodeUuid === next.nodeUuid && prior.taskId === next.taskId
+      && prior.history.length === count && prior.windowEnd - prior.windowStart === next.windowEnd - next.windowStart
+      && (mode === 'events'
+        ? prior.windowEnd > next.windowEnd || (prior.windowEnd === next.windowEnd && next.fetchedAt > 0 && prior.fetchedAt > next.fetchedAt)
+        : prior.fetchedAt > next.fetchedAt && prior.windowEnd >= next.windowEnd)) {
+      return { ...lane, snapshot: prior }
+    }
+    return lane
+  })
+  // Shift immediately at the same half-open boundary as the coordinator.
+  // A late snapshot can fill overlapping history, never the new last slot.
+  const grid = axis(now, spec)
+  const { periods, columns, ticks, rangeLabel } = grid
+  let rangeTitle = grid.rangeTitle
   const rows = compatible.map((lane, i) => {
     const prior = previousLane(lane)
-    const row = projectLane(lane, periods, count, online, missingLabel, mode === 'events' ? now : undefined, prior?.events)
+    const row = projectLane(lane, periods, spec, online, missingLabel, mode === 'events' ? now : undefined, prior?.events)
     // Retained history is useful for the log, not proof of live sampling.
     if (!lanes[i]?.snapshot && mode === 'events' && lane.snapshot)
       return { ...row, eventPending: false, sample: 'waiting' as const }
@@ -426,7 +508,10 @@ export function projectPingLanes(lanes: PingLane[], mode: PingView, now: number,
   const peak = Math.max(0, ...rows.flatMap(row => row.buckets.map(b => b.latency ?? 0)))
   const ceiling = Math.max(100, Math.ceil(peak / 20) * 20)
   const emptyState = eventConclusion(rows)
-  return { rows, periods, ceiling, ticks, rangeTitle, rangeLabel: rangeLabel ?? (rows[0]?.state || '—'), emptyState }
+  const notes = new Set(rows.map(row => row.snapshot?.coverageNote).filter(Boolean))
+  if (notes.size)
+    rangeTitle += `；${[...notes].join('；')}`
+  return { rows, periods, columns, ceiling, ticks, rangeTitle, rangeLabel: rangeLabel ?? (rows[0]?.state || '—'), emptyState }
 }
 
 // Stable sort preserves configured lane order for simultaneous incidents.

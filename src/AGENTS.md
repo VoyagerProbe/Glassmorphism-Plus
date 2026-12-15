@@ -115,3 +115,5 @@ Do not rename/move these files without updating helper mappings and checking all
 ## Validation
 
 Follow [CODEX.md §11](../CODEX.md#11-two-stage-candidate-validation-and-publication-policy). Stage 1 is offline source, production packaging and complete privacy review only. All functional checklists above apply only after trial approval and only to affected areas. In Stage 2 select by risk, reuse verified dist and run targeted Playwright cases (full suites on demand). Record actual results and deferrals privately.
+
+Treat the version-specific Markdown as production code (§12). Keep the shared version tooltip and a separate localized button for the bundled, offline, non-navigating notes. Home Ping windows use explicit mode, duration, resolution and grouping; never infer mode from point count or replace detailed incidents with overview intervals.

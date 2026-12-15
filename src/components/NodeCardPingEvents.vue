@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { PingEvent, PingRow } from '@/utils/nodeCardPingModes'
+import type { PingEvent, PingRow, PingSelection } from '@/utils/nodeCardPingModes'
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { pingCardIcons } from '@/constants/pingCardIcons'
-import { pingEvents } from '@/utils/nodeCardPingModes'
+import { matchesPingEvent, pingEvents } from '@/utils/nodeCardPingModes'
 
 const props = defineProps<{
   title: string
   rows: PingRow[]
-  active: number
+  selection: PingSelection | null
+  pinned: boolean
   emptyState: string
   healthyLabel: string
   missingLabel: string
@@ -22,7 +23,9 @@ const log = computed(() => pingEvents(props.rows))
 const pageSize = 3
 const page = ref(1)
 const pages = computed(() => Math.max(1, Math.ceil(log.value.items.length / pageSize)))
-const visible = computed(() => log.value.items.slice((page.value - 1) * pageSize, page.value * pageSize))
+const visible = computed(() => log.value.items
+  .slice((page.value - 1) * pageSize, page.value * pageSize)
+  .map(item => ({ ...item, highlighted: matchesPingEvent(props.selection, item.period) })))
 let anchor: string | undefined
 
 function turn(next: number) {
@@ -73,7 +76,8 @@ function describe(item: PingEvent) {
         :data-mark="item.mark"
         :aria-label="describe(item)"
         :title="describe(item)"
-        :aria-pressed="active === item.index"
+        :data-highlighted="item.highlighted ? 'true' : undefined"
+        :aria-pressed="pinned && selection?.detail === true && item.highlighted"
         @pointerenter="$event.pointerType === 'mouse' && emit('inspect', item.index)"
         @pointerleave="emit('inspect', -1)"
         @focus="emit('inspect', item.index)"

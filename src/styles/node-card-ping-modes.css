@@ -166,11 +166,13 @@
   outline: 2px solid var(--wave);
   outline-offset: 1px;
 }
-.ping-monitor button[aria-pressed='true'] {
+.ping-monitor button[aria-pressed='true'],
+.ping-monitor .ping-events button.log-line[data-highlighted='true'] {
   background-color: var(--selected);
 }
 @media (hover: hover) {
-  .ping-monitor button:hover:not(:disabled) {
+  /* Log rows follow the cursor, so hovering elsewhere cannot override a pin. */
+  .ping-monitor button:hover:not(:disabled, .log-line) {
     background-color: var(--selected);
   }
 }
@@ -242,6 +244,7 @@
 }
 .ping-monitor .timeline .ping-plot {
   grid-area: 2 / 1 / 3 / -1;
+  isolation: isolate;
 }
 /* Paint behind the existing third grid row, up to the middle of the 2px
    plot gap. Only the wash reaches the lane's rounded bottom corners. */
@@ -619,7 +622,7 @@
 }
 .ping-monitor .ping-plot .symbol {
   position: absolute;
-  width: min(2.7%, var(--diamond));
+  width: 5.5px; /* ~7.8px across when rotated; independent of slot width. */
   height: auto;
   aspect-ratio: 1;
   margin: 0;
@@ -638,35 +641,29 @@
   aspect-ratio: 1;
   color: var(--mark);
 }
-.ping-monitor .timeline .trend-outage {
-  position: absolute;
-  top: 50%;
-  translate: -50% -50%;
-  width: calc(var(--diamond) + 3px);
-  height: auto;
-  aspect-ratio: 1;
-  color: var(--mark);
+/* Scoped to the trend. Keep the task status dot, palette and event wells
+   independent from the selected reading and the two recap items. */
+.ping-monitor .timeline {
+  --trend-wait: #8693a3;
+  --trend-wait-alpha: 0.16;
 }
-.ping-monitor .trend-gap-band {
-  position: absolute;
-  top: 50%;
-  translate: 0 -50%;
-  height: min(100%, 16px);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--no-sample) 11%, transparent);
+.dark .ping-monitor .timeline {
+  --trend-wait: #b0bccb;
+  --trend-wait-alpha: 0.13;
 }
-.ping-monitor .ping-plot .trend-gap {
-  position: absolute;
-  top: 50%;
-  translate: -50% -50%;
-  width: 8px;
-  height: auto;
-  aspect-ratio: 1;
-  stroke: var(--no-sample);
-  stroke-width: 1.2;
+/* Only the partial-loss diamond; the percentage retains its severity color. */
+.ping-monitor .timeline .recap-item:is([data-mark='minor'], [data-mark='major']) > .symbol {
+  background-color: #ff9800;
 }
-.ping-monitor .ping-plot .trend-gap.selected {
-  stroke-width: 1.6;
+.ping-monitor .timeline line.wave {
+  stroke-linecap: butt;
+}
+.ping-monitor .timeline [data-band='waiting'] {
+  fill: var(--trend-wait);
+  fill-opacity: var(--trend-wait-alpha);
+}
+.ping-monitor .timeline [data-band='waiting'].whole-window {
+  fill-opacity: calc(var(--trend-wait-alpha) * 0.66);
 }
 .ping-monitor .cursor {
   position: absolute;
@@ -685,6 +682,12 @@
 }
 .ping-monitor .cursor.pinned {
   box-shadow: inset 0 0 0 1px var(--wave);
+}
+/* Keep the cell and dashed guide under the outlined duration text. The
+   outage layer owns the sole pin frame in this lane. */
+.ping-monitor .timeline .cursor.outage-guide {
+  z-index: -1;
+  box-shadow: none;
 }
 .ping-monitor .time-footer {
   padding-inline: var(--pad);
@@ -899,6 +902,7 @@
 }
 .ping-monitor .pager span {
   min-width: 3.25em;
+  white-space: nowrap;
   text-align: center;
 }
 .ping-monitor .log-grid {
@@ -1077,6 +1081,14 @@
   }
   .ping-monitor .columns .ticks.with-seconds span {
     align-self: start;
+  }
+}
+@container ping-card (width < 252px) {
+  .ping-monitor .timeline .ticks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ping-monitor .timeline .ticks :is(:nth-child(2), :nth-child(4)) {
+    display: none;
   }
 }
 @container ping-axis (max-width: 88px) {

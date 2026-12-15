@@ -13,7 +13,6 @@ export const CACHE_CONFIG = {
   },
   nodePingSummary: {
     historyBucketCount: 20,
-    trendBucketCount: 30,
     historyBucketAlignment: 3 * TIME_MS.minute,
     taskCatalog: {
       maxSize: 1,

@@ -11,6 +11,7 @@ import { invalidatePaletteAdminSession, verifyPaletteAdminAccess } from '@/servi
 import { resolveManagedPalette } from '@/utils/glassTheme'
 import { parseNodeCardPingTaskBindings } from '@/utils/nodeCardPingBindings'
 import { resolveNodeCardPingRuntimeConfig } from '@/utils/nodeCardPingConfig'
+import { cardWindow } from '@/utils/pingTime'
 
 export type { GlassCustomColors } from '@/utils/paletteColors'
 
@@ -881,6 +882,11 @@ const useAppStore = defineStore('app', () => {
     return parseCardPingMode(themeSettings.value.nodeCardPingDisplayMode)
   })
 
+  const nodeCardPingWindow = computed(() => {
+    const mode = nodeCardPingDisplayMode.value
+    return cardWindow(mode, mode === 'timeline' ? themeSettings.value.nodeCardPingTrendHours : themeSettings.value.nodeCardPingEventHours)
+  })
+
   const nodeCardPingTaskBindings = computed(() => parseNodeCardPingTaskBindings(themeSettings.value.nodeCardPingTaskBindings))
   const nodeCardMultiPingRuntimeConfig = computed(() => resolveNodeCardPingRuntimeConfig(
     themeSettings.value.nodeCardPingDisplayConfigV3,
@@ -1316,6 +1322,7 @@ const useAppStore = defineStore('app', () => {
     defaultViewMode,
     nodeCardSize,
     nodeCardPingDisplayMode,
+    nodeCardPingWindow,
     selectNodeCardPingMode,
     nodeCardPingTaskBindings,
     nodeCardMultiPingRuntimeConfig,

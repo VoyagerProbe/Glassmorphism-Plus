@@ -55,6 +55,9 @@ async function main() {
           await freshPage.goto(lab.base)
           await expect(freshPage.locator('footer')).toContainText(`v${manifest.version} · VoyagerProbe`)
           await expect(freshPage.getByTestId('palette-entry')).toBeVisible()
+          const defaults = (await rpc('public:getPublicSettings')).theme_settings
+          assert.equal(defaults.nodeCardPingTrendHours, '3 小时')
+          assert.equal(defaults.nodeCardPingEventHours, '6 小时')
           assert.equal(await freshPage.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0)
           // Finish the independent fresh-install check before replacing its files.
           // Closing while large lazy assets are still streaming can retain a file
@@ -99,7 +102,7 @@ async function main() {
         await saveSettings(settings)
         const beforeSettings = (await rpc('public:getPublicSettings')).theme_settings
         // Komari exposes new managed defaults on upgrade. Preserve every prior value, including custom modes.
-        const upgradedSettings = { nodeCardPingDisplayMode: '传统', ...beforeSettings }
+        const upgradedSettings = { nodeCardPingDisplayMode: '传统', nodeCardPingTrendHours: '3 小时', nodeCardPingEventHours: '6 小时', ...beforeSettings }
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' })
         const page = await context.newPage()
         const errors = []
@@ -163,6 +166,10 @@ async function main() {
         await page.reload()
         await expect(page.locator('footer')).toContainText(`v${manifest.version} · VoyagerProbe`)
         assert.notEqual(await page.locator('script[type="module"][src]').first().getAttribute('src'), entry)
+        await page.locator('[data-notes-trigger]').click()
+        await expect(page.locator('[data-version-notes]')).toContainText(`Glassmorphism-Plus-release-${manifest.version}.zip`)
+        await page.keyboard.press('Escape')
+        await expect(page.locator('[data-version-notes]')).toHaveCount(0)
         await expect(page.getByRole('button', { name: '取消收藏 Synthetic compatibility node', exact: true })).toBeVisible()
         await expect(page.locator('html')).toHaveClass(accessibleClass)
         assert(await page.evaluate(() => document.cookie.includes('compat_sentinel=preserved') && localStorage.getItem('compat_sentinel') === 'preserved'))
@@ -221,6 +228,15 @@ async function main() {
           }
           modeEvidence.push({ mode, nonemptyPingHistory: true, websocketFrames: frames, websocketReconnect: mode === 'websocket' })
           await modeContext.close()
+        }
+        if (version === '1.6.0') {
+          const trend = ['1 小时', '2 小时', '3 小时', '4 小时', '6 小时']
+          const events = ['1 小时', '4 小时', '6 小时', '8 小时', '10 小时']
+          for (const [i, duration] of trend.entries()) {
+            const extra = { nodeCardPingTrendHours: duration, nodeCardPingEventHours: events[i] }
+            await saveSettings({ ...settings, ...extra })
+            assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, { ...upgradedSettings, ...extra })
+          }
         }
         await saveSettings(settings)
         assert.deepEqual((await rpc('public:getPublicSettings')).theme_settings, upgradedSettings)

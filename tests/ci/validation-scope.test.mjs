@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 // Use the native Node runner, as in the Worker suite; no Vitest dependency.
 // eslint-disable-next-line test/no-import-node-test
@@ -54,4 +55,48 @@ it('no publication or doc-only automatic rebuild trigger', () => {
   assert.match(ci, /github\.event\.pull_request\.base\.sha/)
   assert.match(ci, /always\(\)/)
   assert.doesNotMatch(read('release-on-version-bump'), /bun run|^ {2}(?:push|release|workflow_run):/m)
+})
+
+it('runtime notes precede docs; executable tests target exactly their files', () => {
+  const notes = plan(files(...docs, 'src/release-notes/v1.2.3.md'))
+  assert(notes.build && !notes.full)
+  for (const filter of [notes.grep, notes.webkit]) {
+    assert.match('webkit-desktop version-notes.spec.ts body', new RegExp(filter))
+    assert.doesNotMatch('chromium visual.spec.ts page', new RegExp(filter))
+  }
+  const spec = plan([{ path: 'tests/visual/old.spec.ts', deleted: true }, ...files('tests/visual/card-windows.spec.ts')])
+  assert(spec.config && !spec.komari && !spec.palette && spec.build)
+  for (const filter of [spec.grep, spec.webkit]) {
+    assert.match('chromium card-windows.spec.ts clock', new RegExp(filter))
+    assert.doesNotMatch('chromium old.spec.ts clock', new RegExp(filter))
+    assert.doesNotMatch('chromium not-card-windows.spec.ts clock', new RegExp(filter))
+  }
+  assert.equal(plan(files('tests/unit/ping.test.ts')).grep, '')
+  assert.equal(plan(files('src/components/VersionNotes.vue', 'vite.config.ts')).webkit, '.*')
+  assert.equal(plan(files('unknown.path')).webkit, '.*')
+  assert.equal(plan([], 'full').webkit, '.*')
+  assert.match(plan(files('src/utils/nodeCardPingModes.ts')).webkit, /card-windows/)
+  assert.equal(plan(files(...docs)).webkit, '')
+})
+
+it('the actual validation-result rejects a failed, skipped, cancelled or absent selected lane', () => {
+  const code = readFileSync('.github/workflows/quality.yml', 'utf8').split('node <<\'NODE\'').at(-1).split('\n          NODE')[0]
+  assert.match(code, /jobs\[job\]\.result/)
+  const jobs = {
+    'lint-and-build': { result: 'success', outputs: { build: 'true', grep: 'version-notes', webkit: 'version-notes' } },
+    'screenshots': { result: 'success' },
+    'webkit-extended': { result: 'success' },
+  }
+  for (const name of ['official-linux', 'linux-original-worker', 'webkit-tooltip', 'webkit-ping-axis', 'palette-desktop', 'palette-iphone', 'webkit-palette'])
+    jobs[name] = { result: 'skipped' }
+  function status() {
+    return spawnSync(process.execPath, ['-'], { input: code, env: { RESULTS: JSON.stringify(jobs) } }).status
+  }
+  assert.equal(status(), 0)
+  for (const result of ['failure', 'cancelled', 'skipped']) {
+    jobs['webkit-extended'] = { result }
+    assert.equal(status(), 1)
+  }
+  delete jobs['webkit-extended']
+  assert.equal(status(), 1)
 })

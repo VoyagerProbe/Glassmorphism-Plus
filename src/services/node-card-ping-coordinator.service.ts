@@ -1,3 +1,4 @@
+import type { CardRead } from '@/services/cardSeries'
 import type { PingRefreshOutcome, PingRefreshSubscription } from '@/services/ping-refresh-scheduler.service'
 import type {
   EffectiveNodePingPair,
@@ -9,12 +10,14 @@ import type {
   NodeCardPingRequestCounters,
   NodeCardPingSample,
 } from '@/types/node-card-ping'
+import type { CardWindow } from '@/utils/pingTime'
 import type { MetricQueryResponse, PingMetricStatsResponse, PingMetricTaskStats, PingRecord } from '@/utils/rpc'
 import { CACHE_CONFIG } from '@/constants/cache'
 import { PING_SUMMARY_MAX_COUNT } from '@/constants/load'
 import { getAuthSessionRevision } from '@/services/auth.service'
 import { SharedCache } from '@/services/cache.service'
-import { loadPingRecords } from '@/services/history.service'
+import { loadCardSeries, trendAnchors } from '@/services/cardSeries'
+import { loadPingRecords, loadPingRecordsWithTasks } from '@/services/history.service'
 import {
   getCachedRawPingMetricSeries,
   getPingMetricBatchCapabilitySnapshot,
@@ -22,23 +25,25 @@ import {
   queryPingMetricSeriesBatch,
 } from '@/services/metrics.service'
 import { pingRefreshScheduler } from '@/services/ping-refresh-scheduler.service'
+import { combineTotals, probeTotals, readings, recordProbe } from '@/utils/cardProbeTotals'
 import { PING_LATENCY_METRIC, PING_LOSS_METRIC } from '@/utils/metricSeries'
 import { resolvePingHistoryBucketState } from '@/utils/pingHistoryState'
 import { normalizePingMetricSamples } from '@/utils/pingMetricSamples'
-import { createCardPingWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
+import { cardWindow, createCardPingWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
 
 interface NormalizedPingPair {
   nodeUuid: string
   taskId: string
   taskName: string
   taskIntervalMs: number
+  trendBindingFloor?: number
 }
 
-interface NormalizedQueryWindow {
+interface NormalizedQueryWindow extends CardWindow {
+  retention: number
+  trendLookback?: boolean
   eventSession?: number
-  hours: number
   maxPoints: number
-  bucketCount: number
   batchChunkSize: number
 }
 
@@ -77,7 +82,7 @@ interface PersistentEnvelope {
   snapshot: NodeCardPingPairSnapshot
 }
 
-const PAIR_CACHE_VERSION = 1
+const PAIR_CACHE_VERSION = 2
 const PAIR_CACHE_PREFIX = 'komari-theme-emerald:multi-node-ping-stats'
 const PAIR_CACHE_INDEX_KEY = `${PAIR_CACHE_PREFIX}:index`
 const PAIR_CACHE_MAX_SIZE = 512
@@ -118,7 +123,7 @@ function normalizeTaskIntervalMs(value: unknown): number {
 
 function normalizePair(value: EffectiveNodePingPair): NormalizedPingPair | null {
   const nodeUuid = normalizeNodeUuid(value.nodeUuid)
-  const taskId = normalizeTaskId(value.taskId)
+  const taskId = value.taskId === 'all' ? 'all' : normalizeTaskId(value.taskId)
   if (!nodeUuid || !taskId)
     return null
   return {
@@ -126,6 +131,7 @@ function normalizePair(value: EffectiveNodePingPair): NormalizedPingPair | null 
     taskId,
     taskName: value.taskName?.trim() || `Ping ${taskId}`,
     taskIntervalMs: normalizeTaskIntervalMs(value.intervalSeconds),
+    trendBindingFloor: finiteNumber(value.trendBindingFloor) ? value.trendBindingFloor : undefined,
   }
 }
 
@@ -136,24 +142,20 @@ function normalizePositiveInteger(value: unknown, fallback: number, maximum: num
 }
 
 function normalizeWindow(value: NodeCardPingQueryWindow): NormalizedQueryWindow {
+  const spec = value.spec ?? cardWindow('classic')
+  const classic = spec.mode === 'classic'
   return {
-    eventSession: value.eventSession,
-    hours: normalizePositiveInteger(value.hours, 1, 24 * 365),
-    maxPoints: normalizePositiveInteger(value.maxPoints, PING_SUMMARY_MAX_COUNT, 20_000),
-    bucketCount: normalizePositiveInteger(
-      value.bucketCount,
-      CACHE_CONFIG.nodePingSummary.historyBucketCount,
-      240,
-    ),
+    ...spec,
+    retention: normalizePositiveInteger(value.retention, spec.hours, spec.hours),
+    trendLookback: spec.mode === 'timeline' ? value.retention == null || value.retention >= spec.hours + 1 : undefined,
+    eventSession: classic ? undefined : value.eventSession ?? getAuthSessionRevision(),
+    maxPoints: classic ? normalizePositiveInteger(value.maxPoints, PING_SUMMARY_MAX_COUNT, 20_000) : spec.hours * 60,
     batchChunkSize: normalizePositiveInteger(value.batchChunkSize, DEFAULT_BATCH_CHUNK_SIZE, 100),
   }
 }
 
 function windowKey(window: NormalizedQueryWindow): string {
-  const parts = [window.hours, window.maxPoints, window.bucketCount, window.batchChunkSize]
-  if (window.eventSession !== undefined)
-    parts.push(window.eventSession)
-  return JSON.stringify(parts)
+  return JSON.stringify([location.origin, location.pathname, window])
 }
 
 function pairKey(pair: NormalizedPingPair, window: NormalizedQueryWindow): string {
@@ -165,6 +167,7 @@ function pairKey(pair: NormalizedPingPair, window: NormalizedQueryWindow): strin
     pair.nodeUuid,
     pair.taskId,
     ...(window.eventSession === undefined ? [] : [pair.taskIntervalMs]),
+    ...(window.mode === 'timeline' ? [pair.trendBindingFloor] : []),
     windowKey(window),
   ])
 }
@@ -180,8 +183,9 @@ function groupKey(taskId: string, window: NormalizedQueryWindow): string {
 }
 
 function currentWindow(window: NormalizedQueryWindow, now = Date.now()) {
-  return createCardPingWindow(now, window.hours, window.bucketCount)
+  return createCardPingWindow(now, window)
     ?? {
+      cutoff: now,
       start: now - window.hours * 60 * 60 * 1000,
       end: now,
       bucketCount: window.bucketCount,
@@ -196,6 +200,7 @@ function createPendingSnapshot(
 ): NodeCardPingPairSnapshot {
   const range = currentWindow(window, now)
   return {
+    spec: window,
     nodeUuid: pair.nodeUuid,
     taskId: pair.taskId,
     taskName: pair.taskName,
@@ -373,14 +378,14 @@ function mergeSamples(
   windowStart: number,
   windowEnd: number,
 ): NodeCardPingSample[] {
-  const byTimestamp = new Map<number, NodeCardPingSample>()
+  const byTimestamp = new Map<string, NodeCardPingSample>()
   for (const sample of current) {
     if (sample.timestamp >= windowStart && sample.timestamp < windowEnd)
-      byTimestamp.set(sample.timestamp, sample)
+      byTimestamp.set(`${sample.taskId}:${sample.timestamp}`, sample)
   }
   for (const sample of candidate) {
     if (sample.timestamp >= windowStart && sample.timestamp < windowEnd)
-      byTimestamp.set(sample.timestamp, sample)
+      byTimestamp.set(`${sample.taskId}:${sample.timestamp}`, sample)
   }
   return [...byTimestamp.values()].sort((left, right) => left.timestamp - right.timestamp)
 }
@@ -389,6 +394,7 @@ function buildHistory(
   samples: readonly NodeCardPingSample[],
   range: ReturnType<typeof currentWindow>,
   timing: {
+    coverageStart?: number
     now: number
     latestSampleAt: number | null
     firstObservedAt: number
@@ -398,6 +404,7 @@ function buildHistory(
 ): NodeCardPingHistoryPoint[] {
   const buckets = Array.from({ length: range.bucketCount }, (_, bucketIndex) => ({
     bucketIndex,
+    totals: probeTotals(),
     latency: [] as Array<{ value: number, weight: number }>,
     loss: [] as Array<{ value: number, weight: number }>,
     observed: false,
@@ -413,6 +420,8 @@ function buildHistory(
     if (!bucket)
       continue
     bucket.observed = true
+    if (timing.coverageStart !== undefined)
+      recordProbe(bucket.totals, sample)
     const totalWeight = sample.totalCount > 0 ? sample.totalCount : 1
     if (sample.loss !== null) {
       bucket.loss.push({ value: sample.loss * 100, weight: totalWeight })
@@ -430,22 +439,28 @@ function buildHistory(
   return buckets.map((bucket, index) => {
     const bucketStart = range.start + range.bucketWidth * index
     const bucketEnd = bucketStart + range.bucketWidth
-    const latency = weightedAverage(bucket.latency)
-    const loss = weightedAverage(bucket.loss)
+    const modern = timing.coverageStart !== undefined
+    const { latency, loss } = modern
+      ? readings(bucket.totals)
+      : { latency: weightedAverage(bucket.latency), loss: weightedAverage(bucket.loss) }
+    const canConfirmMissing = timing.canConfirmMissing && bucketStart >= (timing.coverageStart ?? 0)
     const latencyState = resolvePingHistoryBucketState(bucket.observed, {
       bucketStart,
       bucketEnd,
       ...timing,
+      canConfirmMissing,
       latestAcceptedSampleAt: timing.latestSampleAt,
     })
     const lossState = resolvePingHistoryBucketState(loss !== null, {
       bucketStart,
       bucketEnd,
       ...timing,
+      canConfirmMissing,
       latestAcceptedSampleAt: timing.latestSampleAt,
     })
     const latencySampleAt = bucket.latencySampleAt ?? bucket.lossSampleAt
     return {
+      totals: modern ? bucket.totals : undefined,
       time: new Date(bucketStart).toISOString(),
       latency,
       loss,
@@ -673,7 +688,7 @@ export class NodeCardPingCoordinator {
       group.schedulerSubscription = null
       this.groups.delete(group.key)
     }
-    if (entry.window.eventSession !== undefined && entry.window.eventSession !== getAuthSessionRevision())
+    if (entry.window.eventSession !== undefined && (entry.refreshing || entry.window.eventSession !== getAuthSessionRevision()))
       this.pairCache.delete(entry.key)
     else
       this.pairCache.set(entry.key, entry)
@@ -716,32 +731,53 @@ export class NodeCardPingCoordinator {
     for (const entry of entries)
       this.setRefreshing(entry, true)
 
-    const payloads = await Promise.all(chunked(entries, group.window.batchChunkSize)
-      .map(chunk => this.loadChunk(group, chunk.map(entry => entry.pair.nodeUuid), range)))
-
-    const payloadByEntityId = new Map<string, ChunkPayload>()
-    for (const payload of payloads) {
-      const entityIds = new Set([
-        ...payload.statsByEntityId.keys(),
-        ...payload.statsErrorsByEntityId.keys(),
-        ...payload.seriesByEntityId.keys(),
-        ...payload.seriesErrorsByEntityId.keys(),
-      ])
-      for (const entityId of entityIds)
-        payloadByEntityId.set(entityId, payload)
+    if (group.window.mode !== 'classic') {
+      // A newly visible node must not turn a warm group refresh into a
+      // full-history download for every other node.
+      const chunks = [false, true].flatMap(warm =>
+        chunked(entries.filter(entry => Boolean(entry.snapshot.fetchedAt) === warm), group.window.batchChunkSize))
+      for (const chunk of chunks) {
+        if (this.groups.get(group.key) !== group)
+          break
+        try {
+          await this.refreshCardChunk(group, chunk, range)
+        }
+        catch (error) {
+          for (const entry of chunk) {
+            if (entry.refreshing && group.pairEntries.get(entry.key) === entry)
+              this.markPairError(entry, error)
+          }
+        }
+      }
     }
+    else {
+      const payloads = await Promise.all(chunked(entries, group.window.batchChunkSize)
+        .map(chunk => this.loadChunk(group, chunk.map(entry => entry.pair.nodeUuid), range)))
 
-    const pairResults = await Promise.allSettled(entries.map(async (entry) => {
-      const payload = payloadByEntityId.get(entry.pair.nodeUuid)
-      await this.applyPairPayload(entry, payload, range, now)
-    }))
-    pairResults.forEach((result, index) => {
-      if (result.status === 'fulfilled')
-        return
-      const entry = entries[index]
-      if (entry)
-        this.markPairError(entry, result.reason)
-    })
+      const payloadByEntityId = new Map<string, ChunkPayload>()
+      for (const payload of payloads) {
+        const entityIds = new Set([
+          ...payload.statsByEntityId.keys(),
+          ...payload.statsErrorsByEntityId.keys(),
+          ...payload.seriesByEntityId.keys(),
+          ...payload.seriesErrorsByEntityId.keys(),
+        ])
+        for (const entityId of entityIds)
+          payloadByEntityId.set(entityId, payload)
+      }
+
+      const pairResults = await Promise.allSettled(entries.map(async (entry) => {
+        const payload = payloadByEntityId.get(entry.pair.nodeUuid)
+        await this.applyPairPayload(entry, payload, range, now)
+      }))
+      pairResults.forEach((result, index) => {
+        if (result.status === 'fulfilled')
+          return
+        const entry = entries[index]
+        if (entry)
+          this.markPairError(entry, result.reason)
+      })
+    }
 
     const activeSnapshots = entries
       .filter(entry => entry.subscribers > 0)
@@ -760,6 +796,168 @@ export class NodeCardPingCoordinator {
       latestSampleAt: hasPending || !latestValues.length ? null : Math.min(...latestValues),
       taskIntervalMs: group.taskIntervalMs,
     }
+  }
+
+  private async refreshCardChunk(group: GroupTarget, entries: PairEntry[], range: ReturnType<typeof currentWindow>) {
+    const { window: spec, taskId } = group
+    const now = range.cutoff
+    const floor = Math.max(range.start, Math.ceil((now - spec.retention * 3_600_000) / spec.step) * spec.step)
+    const earliest = Math.min(...entries.map(({ snapshot }) => snapshot.fetchedAt))
+    // Stay above the 10-minute raw/rollup seam. Re-read overlapping whole
+    // slots, including late probes and any interval spent in the background.
+    const overlap = Math.ceil(18 * 60_000 / spec.step) * spec.step
+    const start = Math.max(floor, Math.floor(earliest / spec.step) * spec.step - overlap)
+    const current = () => this.groups.get(group.key) === group && spec.eventSession === getAuthSessionRevision()
+    const active = (entry: PairEntry) => current() && group.pairEntries.get(entry.key) === entry
+      && entry.subscribers > 0 && entry.snapshot.fetchedAt <= now
+    const key = JSON.stringify([group.key, range.start, range.end, start, now])
+    const read: CardRead = {
+      spec,
+      taskId,
+      key,
+      start,
+      cutoff: now,
+      current,
+      count: (batch, n) => {
+        if (batch)
+          this.requestCounters.metricSeriesBatch += n
+        else
+          this.requestCounters.metricSeriesPair += n
+      },
+    }
+    const series = await loadCardSeries(read, entries.map(entry => entry.pair.nodeUuid))
+    const bindings = new Map<string, number>()
+    if (spec.trendLookback && start === range.start) {
+      for (const entry of entries) {
+        const { nodeUuid, trendBindingFloor } = entry.pair
+        if (active(entry) && trendBindingFloor !== undefined && trendBindingFloor < start)
+          bindings.set(nodeUuid, trendBindingFloor)
+      }
+    }
+    const anchors = await trendAnchors(read, series, bindings)
+    await Promise.all(entries.map(async (entry) => {
+      if (!active(entry))
+        return
+      const { pair, snapshot: old } = entry
+      const id = pair.nodeUuid
+      const data = series.get(id)
+      const legacy = !data || (!data.samples.length && !data.limited && !data.complete && old.source !== 'metric')
+      let fresh = data?.samples ?? []
+      let truncated = false
+      let fallbackFailed = false
+      let source: NodeCardPingPairSnapshot['source'] = 'metric'
+      if (legacy || (!old.fetchedAt && !fresh.length && !data?.limited && !data?.complete)) {
+        try {
+          const hours = start > floor ? Math.max(1, Math.ceil((now - start) / 3_600_000)) : spec.retention
+          const records = await loadPingRecordsWithTasks(hours, 4000, id, key)
+          this.requestCounters.legacyPair += 1
+          source = 'legacy'
+          truncated = records.records.length >= 4000
+          fresh = records.records.flatMap((record) => {
+            const timestamp = parsePingTimestampMs(record.time)
+            const task = normalizeTaskId(record.task_id)
+            if (!task || (taskId !== 'all' && task !== taskId) || normalizeNodeUuid(record.client) !== id
+              || timestamp === null || timestamp < start || timestamp >= now || !finiteNumber(record.value)) {
+              return []
+            }
+            return [{
+              timestamp,
+              time: new Date(timestamp).toISOString(),
+              taskId: task,
+              entityId: id,
+              latency: record.value < 0 ? null : record.value,
+              loss: record.value < 0 ? 1 : 0,
+              totalCount: 1,
+              observed: true,
+            }]
+          })
+          if (!data && !fresh.length)
+            throw new Error('当前任务暂无可核对的历史记录')
+        }
+        catch (error) {
+          fallbackFailed = true
+          if (active(entry) && !data)
+            this.markPairError(entry, error)
+          if (!data)
+            return
+        }
+      }
+      if (!active(entry))
+        return
+      // The overlap is aligned to whole slots. A minute rollup may replace
+      // off-grid raw probes, even within the same metric transport.
+      const replace = data?.complete && source === 'metric'
+      const slot = (s: NodeCardPingSample) => `${s.taskId}:${Math.floor(s.timestamp / spec.step)}`
+      const updated = new Set(fresh.map(slot))
+      const retained = old.samples.filter(sample => sample.timestamp >= floor
+        && (!replace || sample.timestamp < data.start)
+        && !updated.has(slot(sample)))
+      const merged = mergeSamples(retained, fresh, floor, now)
+      // Retain exact probes only over the next overlap plus the most
+      // recent observation. Older slots already hold unrounded sufficient
+      // statistics; do not truncate history just because a node has many tasks.
+      const latest = latestSampleAt(merged)
+      const keepFrom = Math.floor(now / spec.step) * spec.step - overlap
+      const samples = merged.filter(s => s.timestamp >= keepFrom || s.timestamp === latest)
+      const limited = truncated || !!data?.limited
+      // A first *visible* sample is not the start of a task. Only carry
+      // evidence through overlapping successful reads of the same binding.
+      const bound = spec.mode === 'timeline' ? pair.trendBindingFloor : undefined
+      const continuous = bound !== undefined && start > floor && start <= old.fetchedAt
+        && old.canConfirmMissing && old.coverageStart !== undefined && old.coverageStart < old.fetchedAt
+      const verified = !fallbackFailed && data?.exactRange && (anchors.has(id) || continuous)
+      const first = merged[0]?.timestamp ?? now
+      // A previous poll that had neither a sample nor a verified anchor
+      // only established a fetch time, not a monitoring start time.
+      const priorStart = bound !== undefined && !old.canConfirmMissing && old.latestSampleAt === null
+        ? first
+        : old.coverageStart ?? start
+      const coverageStart = Math.max(floor, bound ?? 0, start === floor
+        ? Math.max(data?.start ?? start, verified ? start : first)
+        : priorStart)
+      const canConfirmMissing = !limited && (!!verified || (latest !== null && (fresh.length > 0 || !!data?.complete)))
+      const history = buildHistory(merged, range, {
+        coverageStart,
+        now,
+        latestSampleAt: latest,
+        firstObservedAt: old.firstObservedAt,
+        taskIntervalMs: pair.taskIntervalMs,
+        canConfirmMissing,
+      })
+      for (const previous of old.history) {
+        const timestamp = Date.parse(previous.time)
+        if (timestamp >= floor && timestamp < start && timestamp >= range.start)
+          history[(timestamp - range.start) / spec.step] = previous
+      }
+      const mean = readings(combineTotals(history))
+      const stale = latest !== null && now - latest >= pair.taskIntervalMs * CACHE_CONFIG.nodePingSummary.refresh.staleAfterIntervals
+      const coverageNote = limited || floor > range.start || (data && data.start > start)
+        ? '历史保留时间或精度有限，仅统计可确认的时段'
+        : start > floor ? old.coverageNote : undefined
+      entry.snapshot = {
+        ...old,
+        status: latest === null ? 'pending' : stale ? 'stale' : 'data',
+        coverageStart,
+        coverageNote,
+        samples,
+        source,
+        history,
+        avgLatency: mean.latency,
+        avgLoss: mean.loss,
+        latestSampleAt: latest,
+        windowStart: range.start,
+        windowEnd: range.end,
+        authoritative: !!replace && data.start === range.start,
+        fetchedAt: now,
+        canConfirmMissing,
+        stale,
+        refreshing: false,
+        error: null,
+      }
+      entry.refreshing = false
+      this.pairCache.set(entry.key, entry)
+      this.notify(entry)
+    }))
   }
 
   private async loadChunk(
@@ -861,11 +1059,7 @@ export class NodeCardPingCoordinator {
     ]
     const start = new Date(range.start).toISOString()
     const end = new Date(range.end).toISOString()
-    // A cache shared with charts can contain other rollup widths. Trend
-    // merges its own observed samples below, keyed by task and bucket count.
-    const trend = range.bucketCount === CACHE_CONFIG.nodePingSummary.trendBucketCount
-    const events = entry.window.eventSession !== undefined
-    const cachedSeries = trend || events ? null : getCachedRawPingMetricSeries(pair.nodeUuid, start, end)
+    const cachedSeries = getCachedRawPingMetricSeries(pair.nodeUuid, start, end)
     const rawSeries = cachedSeries ?? seriesResponse?.series ?? null
     const metricSamples: NodeCardPingSample[] = rawSeries
       ? normalizePingMetricSamples(rawSeries, {
@@ -873,9 +1067,7 @@ export class NodeCardPingCoordinator {
           taskId: pair.taskId,
           start: range.start,
           end: range.end,
-          slotWidthMs: trend ? range.bucketWidth : undefined,
-          signedPingAverage: trend,
-        }).filter(sample => !trend || sample.observed).map(sample => ({ ...sample }))
+        }).map(sample => ({ ...sample }))
       : []
     const hasMetricObservation = metricSamples.some(sample => sample.observed)
 
@@ -911,17 +1103,7 @@ export class NodeCardPingCoordinator {
     }
 
     const freshSamples = hasMetricObservation ? metricSamples : legacySamples
-    // A successful request alone is not a replacement: some backends
-    // send only a tail. Require explicit coverage (including fill markers)
-    // for every slot in the exact requested window before withdrawing data.
-    const authoritative = events && hasMetricObservation && !!seriesResponse
-      && metricSamples.every(sample => !sample.observed
-        || (sample.loss !== null && (sample.loss === 1 || sample.latency !== null)))
-      && Date.parse(seriesResponse.start) === range.start && Date.parse(seriesResponse.end) === range.end
-      && new Set(metricSamples.map(sample => getPingTimeBucketIndex(sample.timestamp, range))
-        .filter(index => index !== null)).size === range.bucketCount
-    const incoming = events && !authoritative ? freshSamples.filter(sample => sample.observed) : freshSamples
-    const samples = mergeSamples(authoritative ? [] : entry.snapshot.samples, incoming, range.start, range.end)
+    const samples = mergeSamples(entry.snapshot.samples, freshSamples, range.start, range.end)
     const observedSamples = samples.filter(sample => sample.observed)
     const latest = latestSampleAt(samples)
     const stats = statsResponse?.stats.filter(stat => normalizeNodeUuid(stat.entity_id) === pair.nodeUuid
@@ -968,9 +1150,6 @@ export class NodeCardPingCoordinator {
     if (entry.subscribers === 0 || this.groups.get(entry.groupKey)?.pairEntries.get(entry.key) !== entry)
       return
 
-    if (events && (entry.window.eventSession !== getAuthSessionRevision() || now < entry.snapshot.fetchedAt))
-      return
-
     entry.snapshot = {
       nodeUuid: pair.nodeUuid,
       taskId: pair.taskId,
@@ -987,7 +1166,6 @@ export class NodeCardPingCoordinator {
       windowEnd: range.end,
       firstObservedAt,
       fetchedAt: now,
-      authoritative,
       taskIntervalMs,
       canConfirmMissing,
       stale,
@@ -996,7 +1174,7 @@ export class NodeCardPingCoordinator {
     }
     entry.refreshing = false
     this.pairCache.set(entry.key, entry)
-    if (!events && observedSamples.length)
+    if (observedSamples.length)
       this.writePersistent(entry)
     this.notify(entry)
   }

@@ -12,6 +12,7 @@ import { defineConfig } from 'vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
 import { ensureReleaseWorkspace } from './scripts/release-paths'
+import { parseNotes } from './src/utils/releaseNotes'
 
 const require = createRequire(import.meta.url)
 const fs = require('node:fs')
@@ -172,9 +173,21 @@ function komariThemeZip(): Plugin {
   }
 }
 
+const version = getThemeVersion()
+const previousRelease = '3.1.0'
+if (version !== require('./package.json').version)
+  throw new Error('package.json and komari-theme.json versions differ')
+
+const releaseNotes = readFileSync(resolve(__dirname, 'src/release-notes', `v${version}.md`), 'utf8')
+const noteTables = parseNotes(releaseNotes, version, previousRelease).filter(block => block.kind === 'table')
+if (version === '3.1.1' && (noteTables.length !== 1 || noteTables[0]?.headers.length !== 5 || noteTables[0].rows.length !== 11))
+  throw new Error('Expected the five-column Ping table with all 11 time settings')
+
 export default defineConfig({
   define: {
-    __BUILD_VERSION__: JSON.stringify(getThemeVersion()),
+    __BUILD_VERSION__: JSON.stringify(version),
+    __PREVIOUS_RELEASE__: JSON.stringify(previousRelease),
+    __RELEASE_NOTES__: JSON.stringify(releaseNotes),
     __BUILD_GIT_HASH__: JSON.stringify(getCommitHash()),
   },
   plugins: [

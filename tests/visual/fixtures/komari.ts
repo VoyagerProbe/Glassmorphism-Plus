@@ -31,6 +31,9 @@ export interface VisualFixtureOptions {
   missingCpuMetricHistory?: boolean
   nodeCardPingTaskBindings?: string
   nodeCardPingDisplayConfigV2?: string
+  nodeCardPingDisplayMode?: string
+  nodeCardPingTrendHours?: unknown
+  nodeCardPingEventHours?: unknown
   nodeCardPingDisplayConfigV3?: string
   nodeCardPingFixture?: NodeCardPingFixture
   nodeCount?: number
@@ -115,6 +118,7 @@ export interface PingMetricFixtureSample {
 }
 
 export interface PingMetricRangeFixture {
+  before?: number
   minHours?: number
   maxHours?: number
   intervalSeconds: number
@@ -458,7 +462,8 @@ function buildNodeCardPingMetricResponse(
     ? (requestedEnd - requestedStart) / 3_600_000
     : 0
   const selectedRange = fixture.metricRangeSamples?.find(range => (
-    (range.minHours === undefined || requestedHours >= range.minHours)
+    (range.before === undefined || requestedStart < range.before)
+    && (range.minHours === undefined || requestedHours >= range.minHours)
     && (range.maxHours === undefined || requestedHours <= range.maxHours)
   ))
   const configuredSamples = selectedRange?.samples ?? fixture.metricSamples
@@ -1159,6 +1164,9 @@ export async function installKomariFixture(page: Page, options: VisualFixtureOpt
     ...(options.nodeCardPingDisplayConfigV2 === undefined
       ? {}
       : { nodeCardPingDisplayConfigV2: options.nodeCardPingDisplayConfigV2 }),
+    ...(options.nodeCardPingDisplayMode === undefined ? {} : { nodeCardPingDisplayMode: options.nodeCardPingDisplayMode }),
+    ...(options.nodeCardPingTrendHours === undefined ? {} : { nodeCardPingTrendHours: options.nodeCardPingTrendHours }),
+    ...(options.nodeCardPingEventHours === undefined ? {} : { nodeCardPingEventHours: options.nodeCardPingEventHours }),
     ...(options.nodeCardPingDisplayConfigV3 === undefined
       ? {}
       : { nodeCardPingDisplayConfigV3: options.nodeCardPingDisplayConfigV3 }),

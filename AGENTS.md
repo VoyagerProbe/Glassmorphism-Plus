@@ -22,3 +22,5 @@ Before any non-trivial task, read in this order:
 - For multi-file or interruptible work, maintain `AICACHE.md` without secrets.
 
 If `CODEX.md` is missing, unreadable, or materially inconsistent with these root invariants, stop and report before broad edits.
+
+- Follow §§11–12 and §17 for runtime release notes: agree on one local body before build, verify it in the original installer, publish it verbatim, then reconcile the public download and API. It is not ordinary documentation. Plan one owner per check; dispatch only missing coverage.

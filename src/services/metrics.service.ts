@@ -23,6 +23,7 @@ export interface PingMetricEntityBatchResult<T> {
 }
 
 export interface PingMetricSeriesBatchParams {
+  scope?: PingReadScope
   entityIds: readonly string[]
   taskId: string | number
   query: Omit<MetricQueryParams, 'entity_id' | 'entity_ids'>
@@ -134,7 +135,7 @@ function assertRequestedBatchIdentities(
 ): void {
   const invalid = identities.find(identity => !identity.entityId
     || !requestedEntityIds.has(identity.entityId)
-    || identity.taskId !== requestedTaskId)
+    || !identity.taskId || (requestedTaskId !== 'all' && identity.taskId !== requestedTaskId))
   if (invalid) {
     throw new InvalidPingMetricBatchPayloadError(
       'Ping Metric batch response contained an entity/task identity outside the request',
@@ -534,6 +535,7 @@ async function queryPingMetricSeriesPairs(
   entityIds: readonly string[],
   taskId: string,
   query: Omit<MetricQueryParams, 'entity_id' | 'entity_ids'>,
+  scope?: PingReadScope,
   priorRequestCount = 0,
 ): Promise<PingMetricEntityBatchResult<MetricQueryResponse>> {
   const valuesByEntityId = new Map<string, MetricQueryResponse>()
@@ -544,12 +546,12 @@ async function queryPingMetricSeriesPairs(
         ...query,
         entity_id: entityId,
         entity_ids: undefined,
-        tags: { ...(query.tags ?? {}), task_id: taskId },
-      })
+        tags: taskId === 'all' ? undefined : { ...(query.tags ?? {}), task_id: taskId },
+      }, scope)
       const normalizedSeries = normalizeMetricSeriesList(response.series)
         .filter(series => isPingMetricKey(series.metric_key)
           && normalizeBatchEntityId(series.entity_id) === entityId
-          && normalizeBatchTaskId(pingTaskId(series)) === taskId)
+          && (taskId === 'all' || normalizeBatchTaskId(pingTaskId(series)) === taskId))
       valuesByEntityId.set(entityId, {
         ...response,
         series: normalizedSeries,
@@ -611,7 +613,7 @@ export async function queryPingMetricSeriesBatch(
   params: PingMetricSeriesBatchParams,
 ): Promise<PingMetricEntityBatchResult<MetricQueryResponse>> {
   const entityIds = normalizeBatchEntityIds(params.entityIds)
-  const taskId = normalizeBatchTaskId(params.taskId)
+  const taskId = params.taskId === 'all' && params.scope ? 'all' : normalizeBatchTaskId(params.taskId)
   if (!entityIds.length || !taskId) {
     return {
       valuesByEntityId: new Map(),
@@ -622,15 +624,15 @@ export async function queryPingMetricSeriesBatch(
   }
 
   if (entityIds.length === 1 || pingMetricSeriesBatchCapability === 'unsupported')
-    return queryPingMetricSeriesPairs(entityIds, taskId, params.query)
+    return queryPingMetricSeriesPairs(entityIds, taskId, params.query, params.scope)
 
   try {
     const response = await queryMetrics({
       ...params.query,
       entity_id: undefined,
       entity_ids: entityIds,
-      tags: { ...(params.query.tags ?? {}), task_id: taskId },
-    })
+      tags: taskId === 'all' ? undefined : { ...(params.query.tags ?? {}), task_id: taskId },
+    }, params.scope)
     const valuesByEntityId = splitPingMetricSeriesBatchResponse(response, entityIds, taskId)
     pingMetricSeriesBatchCapability = 'supported'
     return {
@@ -644,7 +646,7 @@ export async function queryPingMetricSeriesBatch(
     if (!isUnsupportedBatchError(error))
       throw error
     pingMetricSeriesBatchCapability = 'unsupported'
-    return queryPingMetricSeriesPairs(entityIds, taskId, params.query, 1)
+    return queryPingMetricSeriesPairs(entityIds, taskId, params.query, params.scope, 1)
   }
 }
 

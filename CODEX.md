@@ -214,7 +214,7 @@ This is the single authoritative workflow for this and future product revisions,
 ### Stage 1 — local candidate; stop for user installation
 
 1. Preserve existing work, Git references and same-version ZIPs. Start at the user-approved, verified local source baseline. Edit only the requested product and rule files. No GitHub access (including fetch/pull, API reads, push, PR, tags, Release, workflows or market operations).
-2. Inspect real scripts and their hooks. Review source and identity; use only the necessary production bundler with the approved lockfile (currently `bun run build-only`). Isolate its versioned output so it cannot overwrite an older installer. Do not run browsers, Playwright, screenshots, smoke, unit/integration tests, lint, independent type-check, full validation, or release preparation in this stage. Do not weaken quality or safety gates. Perform complete §18 privacy and ZIP review.
+2. Finalize the single current runtime Markdown (§12) before packaging. Inspect real scripts and their hooks. Review source and identity; use only the necessary production bundler with the approved lockfile (currently `bun run build-only`). Isolate its versioned output so it cannot overwrite an older installer. Do not run browsers, Playwright, screenshots, smoke, unit/integration tests, lint, independent type-check, full validation, or release preparation in this stage. Do not weaken quality or safety gates. Perform complete §18 privacy and ZIP review.
 3. Deliver the real installer in a new, never-overwritten `<version>/local-candidate-YYYYMMDD-NN/` directory. Record source commit (or dirty inputs), filename, size, full SHA-256, safe archive structure, privacy scan and what was **not** tested. README/changelog changes remain unpublished drafts. Stop. Local compilation and archive inspection are not functional verification.
 
 ### Stage 2 — explicit approval of a specific candidate
@@ -237,11 +237,11 @@ installer requires §14 even if no functional test is relevant.
 
 | Level | Change                                                                                                | Required scope after approval                                                                                                                                                                                                       |
 | ----- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | README, CHANGELOG, release copy, ordinary docs or clearly inert comments                              | Content, links, version and privacy only. No product build or browser. Never classify preview.png, runtime assets or packaging inputs by directory alone.                                                                           |
+| 0     | README, CHANGELOG, non-bundled copy, ordinary docs or clearly inert comments                          | Content, links, version and privacy only. No product build or browser. Never classify preview.png, runtime assets or packaging inputs by directory alone.                                                                           |
 | 1     | Local icon, spacing, clipping or CSS                                                                  | Quality and compile once, representative desktop/mobile, light/dark and affected sizes/states. Add Safari/interaction checks for real platform risk only. No unrelated history, palette, Worker, backend or full screenshot matrix. |
 | 2     | Feature interactions and saves                                                                        | Quality/build and affected module, direct dependencies and relevant platforms. Include authorization, cancellation, readback and unknown fields for settings; mouse, touch, scroll and dismissal for Tooltip.                       |
 | 3     | API/RPC, auth, stores, history, scheduling, Worker, startup, compatibility, dependencies or packaging | Expand for affected data, security, platform and migration boundaries. Require concrete evidence for integrity and permissions. Include isolated official installations when backend or packaging behavior changes.                 |
-| 4     | Explicit full audit, major release or architecture, complex cross-module risk                         | Full relevant Chromium, WebKit, compatibility and regression capabilities remain available by manual dispatch. Add distinct OS, device or same-data reference comparisons as justified.                                             |
+| 4     | Explicit full audit, major release or architecture, complex cross-module risk                         | Full relevant Chromium, WebKit, compatibility and regression capabilities run once, preferably on automatic push. Add distinct OS, device or same-data reference comparisons as justified.                                          |
 
 CI changes require syntax, dependency, trigger, routing and failure-path checks,
 not automatically all product tests. Use `scripts/validation-scope.mjs` with the
@@ -252,11 +252,29 @@ selected results and validation-result on the actual final SHA before tagging.
 Unknown impact warrants escalation of coverage. Never treat an unexpected skip,
 cancelled job or missing required check as success.
 
+Before validation, record a private gate table: baseline, candidate and product
+fingerprint, full changed paths, required cases, environment/owner, estimate
+and reuse evidence. Treat bundled release Markdown as a runtime input before
+docs filtering: package, verify the body and exercise the offline dialog.
+For browser routing use Playwright --list to compare project/case ID sets,
+including targeted spec changes, removals and both sides of moves. Check the
+actual push scope and equivalent queued, running and completed jobs on that SHA
+before dispatching missing coverage only. Justify unavoidable full overlaps;
+manual and automatic groups do not coalesce. No cross-SHA required-check reuse.
+
 Use one pre-release product validation cycle. Reuse success only with evidence
 of identical inputs, sources, scope, tooling, dependencies and equivalent
 environment. Preserve meaningful OS/browser differences. Recheck affected
 areas after changes. Avoid duplicate logs, scans unrelated to safety, screenshots,
 long repeated reports and frequent polling. Time targets never justify omissions.
+
+Share one digest-verified build across CI lanes. Do not repeat a type check
+included by build. Start with cheap assertions, measure waiting and slow cases
+before adjusting parallelism. Shard only with proven benefit, equal case sets,
+isolated servers/output and retained diagnostics. Diagnose failures via logs,
+traces and focused reproduction; at most one automatic retry of failed jobs
+and dependencies for proven transient infrastructure on unchanged SHA.
+Stop repeated scheduling on recurrence, never cancel unrelated work.
 
 Post-publication checks only: reread the actual Release, title, tag and peeled
 commit, Latest, draft=false, prerelease=false, one ZIP. Verify downloaded bytes,
@@ -281,9 +299,15 @@ For a version bump, inspect genuine current-version locations such as:
 - manifest/build tests;
 - release metadata.
 
-The shared footer version attribution line is `v<current manifest version> ·
-VoyagerProbe`, using the existing build variable. Keep upstream attribution in
-repository documentation and preserve LICENSE.
+Keep the shared footer attribution `v<current manifest version> · VoyagerProbe`
+from the build variable and append a separator and independent localized
+更新内容 button outside the tooltip and links. Preserve attribution and LICENSE.
+First approve one UTF-8 LF source `src/release-notes/v<version>.md`, align the
+previous comparison tag in Vite and validate the version, installer, link and
+safe syntax at build time. Embed only that document synchronously. No remote
+content, raw HTML, dynamic navigation, post-build hashes or undecided dates.
+Verify offline behavior, accessible focus/scroll, order and link text separately
+from Markdown hashes. Any edit to the bundled body changes product inputs.
 
 Do not blindly replace version-looking values in historical changelog entries,
 old release notes, upstream/Komari versions, dependency versions, schema/cache
@@ -409,6 +433,9 @@ For every future formal Release:
 - use the full SemVer tag `v<version>`;
 - set the Release title/name to exactly the tag (`release.name === release.tag_name`)
   without a product-name or `Release` prefix;
+- use the exact built Markdown via `--notes-file`, no generation or appended text;
+  compare SHA-256 of source, approved installer runtime, public download and API
+  body after CRLF/CR to LF and stripping at most one final LF. README is a summary;
 - write the body in Simplified Chinese, preserve real Markdown line breaks, never
   emit a literal `\n`, and include a `完整变更记录` link comparing the real previous
   tag with the current tag;
@@ -575,7 +602,8 @@ succeeds, or an installer ZIP exists. Applicable completion gates include:
 - requested implementation complete and all applicable regressions pass;
 - one approved scope of quality/build and affected browser/functional checks passes (§11);
 - privacy scan and staged-diff review complete;
-- version consistency and artifact provenance verified;
+- version consistency, artifact provenance, four-way body hash equality and
+  offline rendered release notes verified;
 - Git remote/branch verified;
 - approved source committed and pushed;
 - GitHub `main` verified;

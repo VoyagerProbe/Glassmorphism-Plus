@@ -72,6 +72,6 @@ jobs:
           printf '%s  %s\n' "$ZIP_SHA" "$asset" | sha256sum --check --strict
           test "$(stat -c %s "$asset")" = "$(jq -r '.assets[0].size' "$RUNNER_TEMP/release-meta.json")"
           test "$(stat -c %s "$asset")" = "$ZIP_SIZE"
-          jq -er '.body | select(length > 0)' "$RUNNER_TEMP/release-meta.json" > "$dest/notes.md"
+          jq -ej '.body | select(length > 0)' "$RUNNER_TEMP/release-meta.json" > "$dest/notes.md"
           cd "$GITHUB_WORKSPACE"
           python3 scripts/audit-release.py --zip "$dest/$asset" --size "$ZIP_SIZE" --sha "$ZIP_SHA" --notes "$dest/notes.md" --extract "$dest/extracted"

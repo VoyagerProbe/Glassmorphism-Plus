@@ -1,4 +1,6 @@
+import type { ProbeTotals } from '@/utils/cardProbeTotals'
 import type { PingHistoryBucketState } from '@/utils/pingHistoryState'
+import type { CardWindow } from '@/utils/pingTime'
 
 export interface EffectiveNodePingPair {
   nodeUuid: string
@@ -6,11 +8,14 @@ export interface EffectiveNodePingPair {
   taskName?: string
   /** Komari task interval in seconds. */
   intervalSeconds?: number
+  /** Current catalog assignment verified; earliest admissible evidence, not proof of coverage. */
+  trendBindingFloor?: number
 }
 
 export interface NodeCardPingQueryWindow {
   hours: number
-  /** Only the event log retains confirmed readings across incremental refreshes. */
+  spec?: CardWindow
+  retention?: number
   eventSession?: number
   maxPoints?: number
   bucketCount?: number
@@ -38,6 +43,7 @@ export interface NodeCardPingHistoryPoint {
   time: string
   latency: number | null
   loss: number | null
+  totals?: ProbeTotals
   latencySampleTime: string | null
   lossSampleTime: string | null
   latencyState: PingHistoryBucketState
@@ -57,6 +63,9 @@ export interface NodeCardPingPairSnapshot {
   avgLoss: number | null
   avgVolatility: number
   latestSampleAt: number | null
+  spec?: CardWindow
+  coverageNote?: string
+  coverageStart?: number
   windowStart: number
   windowEnd: number
   firstObservedAt: number

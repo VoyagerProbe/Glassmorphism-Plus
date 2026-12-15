@@ -2,9 +2,16 @@
 import type { VersionInfo } from '@/utils/api'
 import { computed, onMounted, ref } from 'vue'
 import { DataTooltip } from '@/components/ui/data-tooltip'
+import VersionNotes from '@/components/VersionNotes.vue'
+import { usePingCardLabels } from '@/composables/useNodeCardPingMode'
+import { useAppStore } from '@/stores/app'
 import { getSharedApi } from '@/utils/api'
 
 const api = getSharedApi()
+const store = useAppStore()
+const labels = usePingCardLabels(() => store.lang)
+const trigger = ref<HTMLButtonElement>()
+const open = ref(false)
 
 const buildVersion = __BUILD_VERSION__
 const themeMaintainer = 'VoyagerProbe'
@@ -27,7 +34,7 @@ const themeBuildDetails = `v${buildVersion} · ${themeMaintainer}`
 
 <template>
   <footer class="@container w-full max-w-[1280px] mx-auto p-4">
-    <div class="flex w-full flex-row justify-between gap-4 text-xs text-muted-foreground @max-[14rem]:flex-col @max-[14rem]:gap-1">
+    <div class="flex w-full flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <div class="flex gap-1 items-center">
         Powered by
         <DataTooltip
@@ -43,7 +50,7 @@ const themeBuildDetails = `v${buildVersion} · ${themeMaintainer}`
           </a>
         </DataTooltip>
       </div>
-      <div class="flex flex-col items-end text-right leading-4">
+      <div class="ms-auto flex min-w-0 flex-col items-end text-right leading-4">
         <div class="flex gap-1 items-center">
           Theme by
           <a
@@ -57,8 +64,17 @@ const themeBuildDetails = `v${buildVersion} · ${themeMaintainer}`
           <DataTooltip as="span" placement="top" :content="themeBuildDetails">
             <span>v{{ buildVersion }} · {{ themeMaintainer }}</span>
           </DataTooltip>
+          <span aria-hidden="true">·</span>
+          <button
+            ref="trigger" type="button" data-notes-trigger aria-haspopup="dialog" :aria-expanded="open"
+            class="rounded-sm hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            @click="open = true"
+          >
+            {{ labels.notes }}
+          </button>
         </div>
       </div>
     </div>
+    <VersionNotes v-model:open="open" :title="labels.notes" :trigger="trigger" />
   </footer>
 </template>

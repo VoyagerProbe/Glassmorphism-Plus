@@ -10,7 +10,7 @@ on:
       scope:
         description: Validation scope (no publication)
         type: choice
-        options: [full, quality, cards, worker, komari, palette, axis, tooltip]
+        options: [full, quality, cards, worker, komari, palette, axis, tooltip, notes, windows]
         default: full
       previous_installer_url:
         description: Optional previous installer for full or komari
@@ -41,6 +41,7 @@ jobs:
       axis: ${{ steps.plan.outputs.axis }}
       tooltip: ${{ steps.plan.outputs.tooltip }}
       full: ${{ steps.plan.outputs.full }}
+      webkit: ${{ steps.plan.outputs.webkit }}
       grep: ${{ steps.plan.outputs.grep }}
       sha: ${{ steps.package.outputs.sha }}
     steps:
@@ -74,6 +75,7 @@ jobs:
           git ls-files --error-unmatch bun.lock
           bun install --frozen-lockfile
           bun run lint
+          bun test tests/unit
           git diff --exit-code
       - name: Type-check and build once
         if: steps.plan.outputs.build == 'true'
@@ -87,7 +89,7 @@ jobs:
           version=$(jq -er '.version' komari-theme.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           zip="$(realpath "../$version/Glassmorphism-Plus-release-$version.zip")"
-          python3 scripts/audit-release.py --zip "$zip" --built
+          python3 scripts/audit-release.py --zip "$zip" --built --notes "src/release-notes/v$version.md"
           echo "path=$zip" >> "$GITHUB_OUTPUT"
           echo "sha=$(sha256sum "$zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
@@ -345,7 +347,7 @@ jobs:
 
   webkit-extended:
     needs: lint-and-build
-    if: needs.lint-and-build.outputs.full == 'true'
+    if: needs.lint-and-build.outputs.webkit != ''
     runs-on: ubuntu-latest
     timeout-minutes: 70
     strategy:
@@ -360,10 +362,16 @@ jobs:
         with:
           sha: ${{ needs.lint-and-build.outputs.sha }}
       - run: bunx playwright install --with-deps webkit
-      - name: Full WebKit remainder (other lanes own the exclusions)
+      - name: Selected WebKit specs or full remainder (other lanes own the exclusions)
         env:
           PROJECT: ${{ matrix.project }}
+          FILTER: ${{ needs.lint-and-build.outputs.webkit }}
+          FULL: ${{ needs.lint-and-build.outputs.full }}
         run: |
+          if [ "$FULL" != true ]; then
+            bun run test:webkit --project "$PROJECT" --grep "$FILTER"
+            exit 0
+          fi
           omit='palette-(colors|editor|material)\.spec|header-tooltip\.spec'
           if [ "$PROJECT" = webkit-iphone ]; then
             omit="$omit|ping-axis-layout\.spec|touch scrolling survives compatibility leave|gesture guards reject out-and-back|five modal cycles preserve dual chart|ten cycles preserve chart state|tap dismisses|mobile long-list numeric"
@@ -400,10 +408,10 @@ jobs:
             'palette-desktop': 'palette',
             'palette-iphone': 'palette',
             'webkit-palette': 'palette',
-            'webkit-extended': 'full',
+            'webkit-extended': 'webkit',
           }
           for (const [job, key] of Object.entries(scopes)) {
-            const run = key === 'grep' ? Boolean(outputs.grep) : outputs[key] === 'true'
+            const run = ['grep', 'webkit'].includes(key) ? Boolean(outputs[key]) : outputs[key] === 'true'
             const expected = run ? 'success' : 'skipped'
             if (jobs[job].result !== expected)
               throw new Error(job + ': expected ' + expected + ', saw ' + jobs[job].result)

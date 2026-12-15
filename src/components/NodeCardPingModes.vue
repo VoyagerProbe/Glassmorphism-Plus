@@ -11,7 +11,7 @@ import { usePingCardLabels, usePingDisplayClock } from '@/composables/useNodeCar
 import { usePingCursor } from '@/composables/usePingCursor'
 import { pingCardIcons } from '@/constants/pingCardIcons'
 import { useAppStore } from '@/stores/app'
-import { projectPingLanes } from '@/utils/nodeCardPingModes'
+import { overview, projectPingLanes } from '@/utils/nodeCardPingModes'
 
 const props = defineProps<{
   nodeUuid: string
@@ -28,15 +28,26 @@ const root = ref<HTMLElement | null>(null)
 const appStore = useAppStore()
 const labels = usePingCardLabels(() => appStore.lang)
 const timeline = computed(() => props.mode === 'timeline')
-const clock = usePingDisplayClock()
+const clock = usePingDisplayClock(() => appStore.nodeCardPingWindow)
 const model = computed<ReturnType<typeof projectPingLanes>>(previous =>
-  projectPingLanes(props.lanes, props.mode, clock.value, props.online, previous?.rows, labels.value.missing))
-const identity = computed(() => JSON.stringify([props.nodeUuid, props.mode, props.lanes[0]?.eventSession, ...props.lanes.map(lane => lane.key)]))
-const { index, pinned, clear, inspect, move, toggle } = usePingCursor(root, model, () => identity.value)
-const period = computed(() => model.value.periods[index.value])
+  projectPingLanes(props.lanes, appStore.nodeCardPingWindow, clock.value, props.online, previous?.rows, labels.value.missing))
+const identity = computed(() => JSON.stringify([props.nodeUuid, appStore.nodeCardPingWindow, appStore.publicSettings?.ping_record_preserve_time, props.lanes[0]?.eventSession, ...props.lanes.map(lane => lane.key)]))
+const { index, detailIndex, cursor, pinned, clear, inspect, move, toggle } = usePingCursor(root, model, () => identity.value)
+const period = computed(() => index.value >= 0 ? cursor.value : null)
 
 function reading(row: PingRow) {
-  return row.buckets[index.value] ?? row.summary
+  const selected = period.value
+  if (!selected)
+    return row.summary
+  if (selected.detail)
+    return row.details[detailIndex.value] ?? row.summary
+  const bar = row.buckets[index.value]
+  if (bar?.period?.start === selected.start)
+    return bar
+  // The overview grid rolls one base slot at a time. A fixed absolute
+  // interval can now straddle two bars: never silently select a new span.
+  const cells = row.details.filter(cell => cell.period && cell.period.start >= selected.start && cell.period.end <= selected.end)
+  return cells.length ? overview(cells) : row.summary
 }
 
 function showWaiting(row: PingRow) {
@@ -51,11 +62,12 @@ function open(taskId?: number) {
 function taskLabel(row: PingRow) {
   if (row.unavailable)
     return row.unavailable
+  const healthy = row.healthy ? labels.value.healthy : ''
   if (showWaiting(row))
-    return [row.name, labels.value.waiting, row.lossCount ? `${row.lossCount} 格丢包` : labels.value.healthy, '打开完整 Ping 图表'].join('，')
+    return [row.name, labels.value.waiting, row.lossCount ? `${row.lossCount} 格丢包` : healthy, '打开完整 Ping 图表'].join('，')
   if (timeline.value && !row.latest.length) {
     const state = row.current.currentUnreachable ? row.current.accessibleStatusText : row.state
-    return [row.name, state, labels.value.healthy, '打开完整 Ping 图表'].filter(Boolean).join('，')
+    return [row.name, state, healthy, '打开完整 Ping 图表'].filter(Boolean).join('，')
   }
   const status = row.taskId === undefined || row.hideStatus ? row.state : row.current.accessibleStatusText
   const count = row.lossCount ? `${row.lossCount} 格丢包` : undefined
@@ -148,7 +160,7 @@ function taskLabel(row: PingRow) {
           </button>
           <NodeCardPingPlot
             :row="row" :mode="mode" :ceiling="model.ceiling"
-            :active="index" :pinned="!!pinned"
+            :active="index" :detail="detailIndex" :pinned="!!pinned"
             @inspect="inspect" @toggle="toggle" @move="move"
           />
           <span class="number latency">
@@ -166,7 +178,7 @@ function taskLabel(row: PingRow) {
             :gap-label="row.gapLabel" :average-unreachable="row.summary.mark === 'outage'"
           />
           <div v-if="timeline" class="loss-recap">
-            <span v-if="!row.unavailable && !row.latest.length" class="recap-item" data-mark="ok" :title="labels.healthy">
+            <span v-if="!row.unavailable && row.healthy && !row.latest.length" class="recap-item" data-mark="ok" :title="labels.healthy">
               <i class="symbol" aria-hidden="true" />
               {{ labels.healthy }}
             </span>
@@ -209,10 +221,10 @@ function taskLabel(row: PingRow) {
         v-if="!timeline"
         :key="identity"
         :title="labels.traditional ? '異常記錄表' : '异常记录表'"
-        :rows="model.rows" :active="index"
+        :rows="model.rows" :selection="period" :pinned="!!pinned"
         :empty-state="model.emptyState" :healthy-label="labels.healthy"
         :missing-label="labels.missing"
-        @inspect="inspect" @toggle="toggle"
+        @inspect="inspect($event, true)" @toggle="toggle($event, true)"
       />
     </div>
   </section>

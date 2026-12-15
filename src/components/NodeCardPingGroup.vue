@@ -6,7 +6,6 @@ import NodeCardPingTaskStrip from '@/components/NodeCardPingTaskStrip.vue'
 import PingMetricMarker from '@/components/PingMetricMarker.vue'
 import { useNodeCardPingTaskCatalog } from '@/composables/useNodeCardPingTaskCatalog'
 import { useNodeMultiPingStats } from '@/composables/useNodeMultiPingStats'
-import { CACHE_CONFIG } from '@/constants/cache'
 import { getAuthSessionRevision } from '@/services/auth.service'
 import { useAppStore } from '@/stores/app'
 import { resolveNodeCardPingDisplay } from '@/utils/nodeCardPingConfig'
@@ -27,28 +26,51 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 const catalog = useNodeCardPingTaskCatalog()
-const eventSession = computed(() => appStore.nodeCardPingDisplayMode === 'events' ? getAuthSessionRevision() : undefined)
+const eventSession = computed(() => appStore.nodeCardPingDisplayMode !== 'classic' ? getAuthSessionRevision() : undefined)
 const resolution = computed(() => resolveNodeCardPingDisplay(
   appStore.nodeCardMultiPingRuntimeConfig,
   props.nodeUuid,
   catalog.tasks.value,
 ))
 const configuredCount = computed(() => resolution.value.displayCount)
-const effectiveTasks = computed(() => resolution.value.tasks.map(task => ({
-  taskId: task.id,
-  taskName: task.name,
-  intervalSeconds: task.interval,
-})))
+// Only resolved catalog pairs qualify. A known reassignment or recording
+// restart invalidates older anchors, unlike changing the visible time span.
+type Assigned = Map<number, { identity: string, floor: number }>
+const bindings = computed<Assigned | null>((previous) => {
+  if (!catalog.loaded.value)
+    return null
+  const current: Assigned = new Map()
+  if (catalog.error.value || appStore.publicSettings?.record_enabled === false || appStore.publicSettings?.ping_record_preserve_time === 0)
+    return current
+  const created = parsePingTimestampMs(props.nodeCreatedAt) ?? 0
+  for (const task of resolution.value.tasks) {
+    const identity = JSON.stringify([resolution.value.nodeUuid, task.type, task.interval])
+    const prior = previous?.get(task.id)
+    const since = prior?.identity === identity ? prior.floor : previous ? Date.now() : 0
+    current.set(task.id, { identity, floor: Math.max(created, since) })
+  }
+  return current
+})
+const effectiveTasks = computed(() => {
+  const assigned = bindings.value
+  return resolution.value.tasks.map(task => ({
+    taskId: task.id,
+    taskName: task.name,
+    intervalSeconds: task.interval,
+    trendBindingFloor: appStore.nodeCardPingDisplayMode === 'timeline' ? assigned?.get(task.id)?.floor : undefined,
+  }))
+})
 const { snapshotsByTaskId } = useNodeMultiPingStats(
   () => props.nodeUuid,
   effectiveTasks,
   {
-    enabled: () => props.enabled && catalog.loaded.value,
-    bucketCount: () => appStore.nodeCardPingDisplayMode === 'timeline'
-      ? CACHE_CONFIG.nodePingSummary.trendBucketCount
-      : undefined,
+    enabled: () => props.enabled && catalog.loaded.value && appStore.publicSettings?.record_enabled !== false
+      && appStore.publicSettings?.ping_record_preserve_time !== 0,
+    spec: () => appStore.nodeCardPingWindow,
+    retention: () => appStore.publicSettings?.ping_record_preserve_time,
     eventSession,
-    retainSnapshotWhenDisabled: true,
+    retainSnapshotWhenDisabled: () => appStore.publicSettings?.record_enabled !== false
+      && appStore.publicSettings?.ping_record_preserve_time !== 0,
   },
 )
 

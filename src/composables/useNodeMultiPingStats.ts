@@ -4,6 +4,7 @@ import type {
   NodeCardPingCoordinatorSubscription,
   NodeCardPingPairSnapshot,
 } from '@/types/node-card-ping'
+import type { CardWindow } from '@/utils/pingTime'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 import { PING_SUMMARY_MAX_COUNT } from '@/constants/load'
 import { nodeCardPingCoordinator } from '@/services/node-card-ping-coordinator.service'
@@ -12,9 +13,12 @@ export interface NodeMultiPingTaskInput {
   taskId: string | number
   taskName?: string
   intervalSeconds?: number
+  trendBindingFloor?: number
 }
 
 export interface UseNodeMultiPingStatsOptions {
+  spec?: MaybeRefOrGetter<CardWindow>
+  retention?: MaybeRefOrGetter<number | undefined>
   hours?: MaybeRefOrGetter<number>
   eventSession?: MaybeRefOrGetter<number | undefined>
   maxPoints?: MaybeRefOrGetter<number | undefined>
@@ -44,6 +48,7 @@ export function useNodeMultiPingStats(
       taskId: task.taskId,
       taskName: task.taskName,
       intervalSeconds: task.intervalSeconds,
+      trendBindingFloor: task.trendBindingFloor,
     }))
     return {
       enabled: options.enabled === undefined ? true : Boolean(toValue(options.enabled)),
@@ -52,6 +57,8 @@ export function useNodeMultiPingStats(
         : Boolean(toValue(options.retainSnapshotWhenDisabled)),
       pairs,
       window: {
+        spec: toValue(options.spec),
+        retention: toValue(options.retention),
         eventSession: toValue(options.eventSession),
         hours: options.hours === undefined ? 1 : toValue(options.hours),
         maxPoints: options.maxPoints === undefined
@@ -69,7 +76,7 @@ export function useNodeMultiPingStats(
       activeSubscription?.release()
       activeSubscription = null
       if (!value.enabled || !value.pairs.length || !value.pairs[0]?.nodeUuid) {
-        if (!value.retainSnapshotWhenDisabled || previous?.window.eventSession !== value.window.eventSession
+        if (!value.retainSnapshotWhenDisabled || JSON.stringify(previous?.window) !== JSON.stringify(value.window)
           || (value.window.eventSession !== undefined && JSON.stringify(previous?.pairs) !== JSON.stringify(value.pairs))) {
           snapshots.value = []
         }

@@ -1,3 +1,5 @@
+import type { PingRow } from '@/utils/nodeCardPingModes'
+
 interface Point {
   x: number
   y: number
@@ -69,4 +71,43 @@ export function timelineRuns(columns: readonly { x: number, y: number | null }[]
     points.length > 1 && points[0]!.x === columns[0]!.x,
     points.length > 1 && points.at(-1)!.x === columns.at(-1)!.x,
   ))
+}
+
+type TrendSlot = Pick<PingRow['buckets'][number], 'mark' | 'latency' | 'loss' | 'confirmedMissing' | 'observed' | 'severity'> & {
+  period: { start: number, end: number } | undefined
+}
+
+function background(slot: TrendSlot, waitingNow: boolean) {
+  // A mark can also come from a peak with no usable mean. Illuminate only
+  // measured partial loss on the curve, including points at zero latency.
+  if (slot.mark === 'minor' || slot.mark === 'major')
+    return slot.latency !== null && slot.loss !== null && slot.loss > 0 && slot.loss < 100 && slot.severity !== 'error' ? 'loss' : undefined
+  if (slot.mark === 'outage')
+    return 'outage'
+  if (slot.confirmedMissing)
+    return 'missing'
+  if (slot.mark === 'waiting' && !slot.observed && (slot.severity === 'waiting' || waitingNow))
+    return 'waiting'
+  return undefined
+}
+
+// Only the first slot paints a run. Its end is exclusive, just like the
+// cursor's time range. Never join across an unpainted slot or a time gap.
+export function timelineBands(slots: readonly TrendSlot[], waiting: boolean) {
+  interface Band { state: 'loss' | 'outage' | 'missing' | 'waiting', end: number }
+  const bands = new Map<number, Band>()
+  let last: Band | undefined
+  for (const [index, slot] of slots.entries()) {
+    const state = background(slot, waiting && index === slots.length - 1)
+    if (!state || !slot.period)
+      continue
+    if (last?.state === state && last.end === index && slots[index - 1]?.period?.end === slot.period.start) {
+      last.end = index + 1
+    }
+    else {
+      last = { state, end: index + 1 }
+      bands.set(index, last)
+    }
+  }
+  return bands
 }

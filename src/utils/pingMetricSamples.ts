@@ -42,6 +42,8 @@ export interface PingMetricSampleOptions {
   signedPingAverage?: boolean
   /** Optional projection guard: do not split a backend rollup across trend slots. */
   slotWidthMs?: number
+  /** Card summaries keep missing weights unknown, including partial metric pairs. */
+  strictWeights?: boolean
   entityId?: string
   taskId?: string
   start?: number
@@ -156,7 +158,12 @@ export function normalizePingMetricSamples(
       const observed = rawLatency !== null || loss !== null || totalCount > 0
 
       let latency = rawLatency !== null && rawLatency >= 0 ? rawLatency : null
+      const mismatch = sample.latency && sample.loss && sample.latency.count !== sample.loss.count
       if (loss !== null && loss >= 1) {
+        if (!options.strictWeights)
+          latency = null
+      }
+      else if (options.strictWeights && mismatch && loss !== null && loss > 0) {
         latency = null
       }
       else if (
@@ -178,7 +185,9 @@ export function normalizePingMetricSamples(
         timestamp: sample.timestamp,
         latency,
         loss,
-        totalCount: totalCount || (observed ? 1 : 0),
+        totalCount: options.strictWeights && (sample.latency?.downsampled || sample.loss?.downsampled || mismatch)
+          ? mismatch ? 0 : totalCount
+          : totalCount || (observed ? 1 : 0),
         observed,
       }
     })

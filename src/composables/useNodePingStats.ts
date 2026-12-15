@@ -14,7 +14,7 @@ import { pingRefreshScheduler } from '@/services/ping-refresh-scheduler.service'
 import { PING_LATENCY_METRIC, PING_LOSS_METRIC } from '@/utils/metricSeries'
 import { resolvePingHistoryBucketState } from '@/utils/pingHistoryState'
 import { normalizePingMetricSamples } from '@/utils/pingMetricSamples'
-import { createCardPingWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
+import { createNextAlignedPingTimeWindow, getPingTimeBucketIndex, isPingTimestampInWindow, parsePingTimestampMs } from '@/utils/pingTime'
 
 export interface NodePingHistoryPoint {
   /** Stable bucket identity/start; never rewrite this to a sample timestamp. */
@@ -119,7 +119,6 @@ interface SelectedPingTaskStatsEntry {
 }
 
 const HISTORY_BUCKET_COUNT = CACHE_CONFIG.nodePingSummary.historyBucketCount
-const TREND_BUCKET_COUNT = CACHE_CONFIG.nodePingSummary.trendBucketCount
 const CACHE_VERSION = 12
 const CACHE_KEY_PREFIX = 'komari-theme-emerald:node-ping-stats'
 const SELECTED_CACHE_VERSION = 5
@@ -220,11 +219,11 @@ function getIncludedTaskIds(records: PingRecord[]): Set<number> {
 }
 
 function getCacheKey(uuid: string, hours: number, maxCount: number | undefined, bucketCount: number): string {
-  return `${CACHE_KEY_PREFIX}:${uuid}:${hours}:${maxCount ?? 'all'}${bucketCount === TREND_BUCKET_COUNT ? ':trend' : ''}`
+  return `${CACHE_KEY_PREFIX}:${uuid}:${hours}:${maxCount ?? 'all'}:classic:${bucketCount}`
 }
 
 function getSharedPingRecordsKey(hours: number, maxCount: number | undefined, uuid: string | undefined, bucketCount: number): string {
-  return `${uuid?.trim() || 'all'}:${hours}:${maxCount ?? 'all'}${bucketCount === TREND_BUCKET_COUNT ? ':trend' : ''}`
+  return `${uuid?.trim() || 'all'}:${hours}:${maxCount ?? 'all'}:classic:${bucketCount}`
 }
 
 function getSelectedPingTaskStatsKey(uuid: string, hours: number, maxCount: number | undefined, taskId: string, bucketCount: number): string {
@@ -249,7 +248,7 @@ function getSelectedPersistentCacheKey(
 }
 
 function getAlignedPingHistoryWindow(hours: number, bucketCount: number): PingTimeWindow {
-  const window = createCardPingWindow(Date.now(), hours, bucketCount)
+  const window = createNextAlignedPingTimeWindow(Date.now(), hours, bucketCount)
   if (!window)
     throw new Error('Invalid Ping history window')
   return window
@@ -361,7 +360,7 @@ function isValidSelectedPingTaskSnapshot(value: unknown): value is SelectedPingT
 
   const snapshot = value as Partial<SelectedPingTaskSnapshot>
   return isValidStatsState(snapshot.stats)
-    && (snapshot.stats.history.length === HISTORY_BUCKET_COUNT || snapshot.stats.history.length === TREND_BUCKET_COUNT)
+    && (snapshot.stats.history.length === HISTORY_BUCKET_COUNT)
     && (snapshot.latestSampleAt === null || isFiniteNumber(snapshot.latestSampleAt))
     && isFiniteNumber(snapshot.windowStart)
     && isFiniteNumber(snapshot.windowEnd)
@@ -544,24 +543,12 @@ function hasRawPingSamples(state: SharedPingRecordsState): boolean {
     || (state.metricLossPoints?.length ?? 0) > 0
 }
 
-function trendRecords(records: PingRecord[], window: PingTimeWindow) {
-  if (window.bucketCount !== TREND_BUCKET_COUNT)
-    return records
-  const unique = new Map<string, PingRecord>()
-  for (const record of records) {
-    const time = parsePingTimestampMs(record.time)
-    if (time !== null && isPingTimestampInWindow(time, window) && isFiniteNumber(record.value))
-      unique.set(JSON.stringify([record.client, record.task_id, time]), record)
-  }
-  return [...unique.values()]
-}
-
 function createLegacyPingRecordsState(
   records: PingRecord[],
   window: PingTimeWindow,
   firstObservedAt: number,
 ): SharedPingRecordsState {
-  const scoped = trendRecords(records, window)
+  const scoped = records
   return {
     recordsByClient: buildRecordsByClient(scoped),
     source: 'legacy',
@@ -643,8 +630,7 @@ async function loadPingMetricRecords(
     : rawStats
   const metricRecords: PingRecord[] = []
   const metricLossPoints: MetricLossPoint[] = []
-  const trend = window.bucketCount === TREND_BUCKET_COUNT
-  const cachedMetricSeries = trend ? null : getCachedRawPingMetricSeries(nodeUuid, start, end)
+  const cachedMetricSeries = getCachedRawPingMetricSeries(nodeUuid, start, end)
   const rawMetricSeries = cachedMetricSeries ?? (
     metricsResult.status === 'fulfilled' ? metricsResult.value.series : null
   )
@@ -655,8 +641,6 @@ async function loadPingMetricRecords(
       taskId: selectedTaskId,
       start: window.start,
       end: window.end,
-      slotWidthMs: trend ? window.bucketWidth : undefined,
-      signedPingAverage: trend,
     })
     for (const sample of samples) {
       // Ignore pure fill-empty anchors. They preserve a chart domain but are
@@ -677,7 +661,6 @@ async function loadPingMetricRecords(
         task_id: taskId,
         time: sample.time,
         value: sample.latency ?? -1,
-        successCount: trend ? sample.totalCount * (1 - (sample.loss ?? 0)) : undefined,
       })
 
       if (sample.loss !== null) {
@@ -1256,7 +1239,7 @@ function buildSelectedLegacyStats(
   if (!Array.isArray(records))
     return null
 
-  const selectedRecords = trendRecords(records.filter(record => isSelectedLegacyPingRecord(record, nodeUuid, selectedTaskId)), window)
+  const selectedRecords = records.filter(record => isSelectedLegacyPingRecord(record, nodeUuid, selectedTaskId))
   const recordsInWindow = selectedRecords.filter((record) => {
     const timestamp = parsePingTimestampMs(record.time)
     return timestamp !== null && isPingTimestampInWindow(timestamp, window)
@@ -1680,7 +1663,6 @@ export function useNodePingStats(
     retainSnapshotWhenDisabled?: MaybeRefOrGetter<boolean>
     maxCount?: MaybeRefOrGetter<number | undefined>
     selectedTaskId?: MaybeRefOrGetter<string | number | undefined>
-    trend?: MaybeRefOrGetter<boolean>
   },
 ) {
   const loading = ref(false)
@@ -1691,7 +1673,7 @@ export function useNodePingStats(
   const resolved = computed(() => {
     const hours = Math.max(1, Math.floor(toValue(options?.hours) ?? 24))
     const maxCount = normalizeMaxCount(toValue(options?.maxCount) ?? PING_RECORD_MAX_COUNT)
-    const bucketCount = hours === 1 && toValue(options?.trend) ? TREND_BUCKET_COUNT : HISTORY_BUCKET_COUNT
+    const bucketCount = HISTORY_BUCKET_COUNT
     const rawSelectedTaskId = toValue(options?.selectedTaskId)
     const configuredTaskId = typeof rawSelectedTaskId === 'string'
       ? rawSelectedTaskId.trim()
@@ -1982,12 +1964,7 @@ export function useNodePingStats(
     return loading.value || !!(entry && !entry.data.value && entry.loading.value)
   })
 
-  const effectiveError = computed(() => {
-    const { bucketCount, uuid: id, hours, maxCount, selectedTaskId } = resolved.value
-    if (bucketCount === TREND_BUCKET_COUNT && (!selectedTaskId || selectedTaskEntry.value?.bindingState.value === 'invalid'))
-      return getSharedPingRecordsEntry(hours, maxCount, id, bucketCount).error.value ?? error.value
-    return selectedTaskEntry.value?.error.value ?? error.value
-  })
+  const effectiveError = computed(() => selectedTaskEntry.value?.error.value ?? error.value)
 
   return {
     stats,

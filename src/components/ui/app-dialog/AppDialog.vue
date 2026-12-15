@@ -13,6 +13,8 @@ import {
 defineProps<{
   open: boolean
   title: string
+  titleBadge?: string
+  returnFocus?: HTMLElement | null
   description?: string
   contentClass?: string
   /**
@@ -49,11 +51,18 @@ const emit = defineEmits<{
         :disable-outside-pointer-events="safeViewport ? false : undefined"
         class="fixed left-1/2 top-1/2 z-101 flex max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_2rem)] w-[calc(100vw_-_env(safe-area-inset-left)_-_env(safe-area-inset-right)_-_2rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border/70 bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl focus:outline-none"
         :class="contentClass"
+        @close-auto-focus="event => {
+          if (returnFocus) {
+            event.preventDefault()
+            returnFocus.focus({ preventScroll: true })
+          }
+        }"
       >
         <div data-app-dialog-header class="flex items-start gap-3 border-b border-border/60 px-4 py-3 sm:px-5">
           <div class="min-w-0 flex-1">
             <DialogTitle class="truncate text-base font-semibold">
               {{ title }}
+              <span v-if="titleBadge" class="ms-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-foreground">{{ titleBadge }}</span>
             </DialogTitle>
             <DialogDescription class="mt-0.5 text-xs text-muted-foreground" :class="!description && 'sr-only'">
               {{ description || title }}
@@ -65,7 +74,10 @@ const emit = defineEmits<{
               class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="关闭"
             >
-              <Icon icon="tabler:x" width="17" height="17" />
+              <svg v-if="titleBadge" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+              <Icon v-else icon="tabler:x" width="17" height="17" />
             </button>
           </DialogClose>
         </div>

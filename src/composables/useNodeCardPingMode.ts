@@ -1,7 +1,7 @@
 import type { PingView } from '@/utils/nodeCardPingModes'
+import type { CardWindow } from '@/utils/pingTime'
 import { createSharedComposable, useEventListener, useMutationObserver } from '@vueuse/core'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { CACHE_CONFIG } from '@/constants/cache'
 import { createCardPingWindow } from '@/utils/pingTime'
 
 export type CardPingMode = 'classic' | PingView
@@ -41,27 +41,25 @@ export const usePingCardLabels = createSharedComposable((readLanguage: () => str
   return computed(() => {
     const locale = language.value.trim()
     if (traditionalChinese.test(locale))
-      return { traditional, trend: '延遲趨勢', healthy: '無異常', waiting: '等待採樣', missing: '无采样' }
+      return { traditional, notes: '更新內容', trend: '延遲趨勢', healthy: '無異常', waiting: '等待採樣', missing: '无采样' }
     if (englishLocale.test(locale))
-      return { traditional, trend: 'Latency Trend', healthy: 'No anomalies', waiting: 'Waiting', missing: 'No data' }
-    return { traditional, trend: '延迟趋势', healthy: '无异常', waiting: '等待采样', missing: '无采样' }
+      return { traditional, notes: 'What\'s new', trend: 'Latency Trend', healthy: 'No anomalies', waiting: 'Waiting', missing: 'No data' }
+    return { traditional, notes: '更新内容', trend: '延迟趋势', healthy: '无异常', waiting: '等待采样', missing: '无采样' }
   })
 })
 
 // One display clock for the whole page. A rollover is not a fetch: only
 // the coordinator decides when to collect the next sample.
-export const usePingDisplayClock = createSharedComposable(() => {
+export const usePingDisplayClock = createSharedComposable((readWindow: () => CardWindow) => {
   const now = ref(Date.now())
-  const { trendBucketCount, historyBucketCount } = CACHE_CONFIG.nodePingSummary
   let timer: number | undefined
   function align() {
     window.clearTimeout(timer)
     now.value = Date.now()
-    const next = Math.min(...[trendBucketCount, historyBucketCount].map(count =>
-      createCardPingWindow(now.value, 1, count)!.end))
+    const next = createCardPingWindow(now.value, readWindow())!.end
     timer = window.setTimeout(align, next - now.value)
   }
-  align()
+  watch(readWindow, align, { immediate: true, flush: 'sync' })
   useEventListener(document, 'visibilitychange', align)
   useEventListener(window, 'pageshow', align)
   onScopeDispose(() => window.clearTimeout(timer))

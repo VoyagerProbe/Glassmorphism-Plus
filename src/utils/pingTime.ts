@@ -113,11 +113,39 @@ export function createNextAlignedPingTimeWindow(
   return createPingTimeWindow(end - duration, end, bucketCount)
 }
 
-// Only the home trend opts into a two-minute rollover. Charts and the
-// other card modes keep their original three-minute window identity.
-export function createCardPingWindow(now: number, hours: number, count: number) {
-  const trend = hours === 1 && count === CACHE_CONFIG.nodePingSummary.trendBucketCount
-  return createNextAlignedPingTimeWindow(now, hours, count, trend ? 3_600_000 / count : undefined)
+export type CardMode = 'classic' | 'timeline' | 'events'
+
+const hoursText = /^(\d+)(?:\s*小时)?$/u
+const trendMinutes = new Map([[1, 2], [2, 2], [3, 3], [4, 4], [6, 5]])
+const eventHours = [1, 4, 6, 8, 10]
+
+// Trend slots are measured directly from samples. Event bars group H
+// consecutive three-minute details, starting at the window's left edge.
+export function cardWindow(mode: CardMode, value?: unknown) {
+  const raw = typeof value === 'string' ? hoursText.exec(value.trim())?.[1] : value
+  const input = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : Number.NaN
+  const trend = mode === 'timeline'
+  let hours = 1
+  if (trend) {
+    hours = trendMinutes.has(input) ? input : 3
+  }
+  else if (mode === 'events') {
+    // Read the former longest option without rewriting saved settings.
+    const requested = input === 12 ? 10 : input
+    const valid = typeof raw !== 'string' || raw === String(input)
+    hours = valid && eventHours.includes(requested) ? requested : 6
+  }
+  const step = trend ? trendMinutes.get(hours)! * 60_000 : PING_TIME_WINDOW_ALIGNMENT_MS
+  const bucketCount = hours * 3_600_000 / step
+  const groupSize = mode === 'events' ? hours : 1
+  return { mode, hours, step, bucketCount, groupSize, columns: bucketCount / groupSize }
+}
+
+export type CardWindow = ReturnType<typeof cardWindow>
+
+export function createCardPingWindow(now: number, spec: CardWindow) {
+  const range = createNextAlignedPingTimeWindow(now, spec.hours, spec.bucketCount, spec.step)
+  return range && { ...range, cutoff: now }
 }
 
 /** Returns the bucket index for a timestamp in the strict half-open [start, end) interval. */

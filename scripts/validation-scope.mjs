@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url'
 // Playwright matches the complete test title, including its spec name.
 // One union, so overlapping scopes never execute the same test twice.
 const filters = {
+  notes: 'version-notes\\.spec',
+  windows: 'card-windows\\.spec',
   cards: 'release-2\\.8\\.3\\.spec|Ping headers and fixed buckets stable|100 percent loss shows one explicit|task and bucket tooltips use the info-only portal',
   palette: 'palette-.*\\.spec',
   tooltip: 'tooltip\\.spec|ping-placement\\.spec|info-only portal',
@@ -16,13 +18,16 @@ const filters = {
 }
 
 const patterns = {
+  units: /^tests\/unit\//,
+  notes: /^src\/(?:release-notes\/.*\.md|components\/(?:Footer|VersionNotes)\.vue|utils\/releaseNotes\.ts)$/,
+  windows: /^src\/(?:services\/cardSeries|utils\/cardProbeTotals|composables\/usePingCursor)\.ts$/,
+  spec: /^tests\/visual\/([\w-]+)\.spec\.ts$/,
   stripStyles: /^ *(?:\.dark )?\.node-card-ping-(?:marker|trend-label|task-(?:name|header|identity)|summary)[^\n{},]*\{[^{}]*\}\s*/gm,
   qaCommand: /^(?:test:|lint(?:$|:))/,
   docs: /^(?:[^/]+\.md|docs\/.*\.md|src\/AGENTS\.md)$/,
   config: /^(?:\.github\/|tests\/ci\/|scripts\/(?:validation-scope|audit-release|verify-package)\.|eslint\.config\.|\.gitignore$)/,
   cards: /^src\/components\/(?:NodeCardPingTaskStrip|PingMetricMarker|NodeCardPingGroup)\.vue$/,
   handlers: /@(?:touch|mouse|pointer|scroll|click)|DataTooltip/,
-  railTests: /^tests\/visual\/release-2\.8\.3\.spec\.ts$/,
   installerInputs: /^(?:LICENSE|docs\/preview\.png)$/,
   workerTests: /^tests\/service-worker\//,
   backendTests: /^tests\/compatibility\//,
@@ -69,12 +74,34 @@ function productFields(path, content) {
 
 export function plan(changed, mode = 'auto') {
   const groups = new Set()
+  const specs = new Set()
   const add = (...names) => names.forEach(name => groups.add(name))
   if (mode !== 'auto') {
     add(mode)
   }
   else {
-    for (const { path, before, after } of changed) {
+    for (const { path, before, after, deleted } of changed) {
+      if (patterns.units.test(path)) {
+        add('quality')
+        continue
+      }
+      if (patterns.notes.test(path)) {
+        add('notes')
+        continue
+      }
+      if (patterns.windows.test(path)) {
+        add('windows', 'bindings', 'komari')
+        continue
+      }
+      const spec = patterns.spec.exec(path)
+      if (spec) {
+        // Never interpolate an arbitrary file name into a regex or job output.
+        if (deleted)
+          add('quality', 'config')
+        else
+          specs.add(`(?:^|[ /\\\\])${spec[1]}\\.spec\\.ts(?: |$)`)
+        continue
+      }
       if (patterns.docs.test(path))
         continue
       if (patterns.config.test(path)) {
@@ -103,9 +130,6 @@ export function plan(changed, mode = 'auto') {
           add('bindings')
         if (patterns.handlers.test(changedLines(before, after)))
           add('tooltip')
-      }
-      else if (patterns.railTests.test(path)) {
-        add('cards')
       }
       else if (patterns.installerInputs.test(path)) {
         add('quality')
@@ -169,9 +193,13 @@ export function plan(changed, mode = 'auto') {
   }
   const full = groups.has('full')
   const selected = key => full || groups.has(key)
-  const grep = selected('visual') ? '.*' : Array.from(groups, name => filters[name]).filter(Boolean).join('|')
+  if (groups.has('bindings'))
+    add('windows')
+  const webkit = full ? '.*' : [...specs, ...['notes', 'windows'].filter(selected).map(name => filters[name])].join('|')
+  const grep = selected('visual') ? '.*' : [...specs, ...Array.from(groups, name => filters[name])].filter(Boolean).join('|')
   return {
-    build: [...groups].some(key => key !== 'config'),
+    webkit,
+    build: specs.size > 0 || [...groups].some(key => key !== 'config'),
     config: groups.has('config') || full,
     worker: selected('worker'),
     komari: selected('komari'),
@@ -198,7 +226,10 @@ function diff(base, head) {
     throw new Error('Missing commit range')
   // Both sides of renames become independent paths, including deletions.
   const paths = git('diff', '--no-renames', '--name-only', '-z', base, head, '--').split('\0').filter(Boolean)
+  const removed = new Set(git('diff', '--no-renames', '--diff-filter=D', '--name-only', '-z', base, head, '--').split('\0'))
   return paths.map((path) => {
+    if (removed.has(path))
+      return { path, deleted: true }
     if (!patterns.compareContents.test(path))
       return { path }
     const read = rev => git('show', `${rev}:${path}`)
@@ -210,7 +241,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { BASE_SHA, GITHUB_SHA, GITHUB_OUTPUT, MODE } = process.env
   let result
   if (MODE && MODE !== 'auto') {
-    if (!['full', 'quality', 'worker', 'komari', 'cards', 'palette', 'axis', 'tooltip'].includes(MODE))
+    if (!['full', 'quality', 'worker', 'komari', 'cards', 'palette', 'axis', 'tooltip', 'notes', 'windows'].includes(MODE))
       throw new Error('Unknown scope')
     result = plan([], MODE)
   }

@@ -80,6 +80,11 @@ const sourceText = computed(() => props.snapshot?.source
     </dd>
     <dt>最新真实样本</dt><dd>{{ latestSampleText }}</dd>
     <dt>数据来源</dt><dd>{{ sourceText }}</dd>
+    <template v-if="snapshot?.coverageNote">
+      <dt>历史范围</dt><dd class="node-card-ping-tooltip-wrap">
+        {{ snapshot.coverageNote }}
+      </dd>
+    </template>
     <template v-if="!eventLine && snapshot?.error">
       <dt>刷新信息</dt><dd class="node-card-ping-tooltip-wrap">
         {{ snapshot.error }}

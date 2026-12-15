@@ -25,6 +25,7 @@
 - 主题清单：[komari-theme.json](komari-theme.json)。这是发布输入，不是可选元数据。
 - 版本唯一来源：[komari-theme.json](komari-theme.json) 的 `version`。
 - 不要将 [package.json](package.json) 的顶层 `version` 作为 release source；若该 metadata 已存在，应与 manifest 同步。
+- 先确认 `src/release-notes/v<version>.md` 和实际上一版比较目标，再内置、验证，正式发布用同一原文，README 只列摘要。页脚版本署名后保留独立的「更新内容」按钮。包内正文属于生产输入，不按普通文档处理。
 - 打包产物：`<source-parent>/<version>/Glassmorphism-Plus-release-<version>.zip`。
 - zip 内固定包含：`komari-theme.json`、`preview.png`、`LICENSE`、`dist/`。
 - `preview.png` 来自 [docs/preview.png](docs/preview.png)，打包时重命名。
@@ -64,6 +65,8 @@ bun run lint      # 只读检查；lint:fix 为显式修改操作
 ```
 
 第一阶段不访问 GitHub，不执行功能验证。仅核对源码、版本和构建钩子，执行必要的 `bun run build-only`，检查 ZIP、SHA 和完整隐私，交付后等试装批准。以下所有验证条目均在获批第二阶段按实际影响选用。
+
+验证前记录输入指纹、增删改名、用例与主要执行位置；预演 push 路由并用 --list 核对集合，检查同一 SHA 的排队、执行中和成功结果再补缺项。正文需核对源文件、原包、回下载及 API 的规范化散列和离线呈现。详见 CODEX.md §§11–12、17、24。
 
 按 CODEX.md §11 合并 Level 0 文档、1 局部 UI、2 功能、3 核心和 4 全面专项的必要范围。完整矩阵不再默认执行。构建含类型检查；`test:visual` 与 `test:webkit` 使用已核实的现有 dist，按文件或 grep 选用。相同输入、环境和范围的可信通过结果只做一次，本地与 CI 分工。正式发布只用获批原包，发布后仅复核结果、资产、说明、市场条件及安全隐私；文档收尾不重跑产品。所有阶段和文档变更均保留完整隐私检查。
 

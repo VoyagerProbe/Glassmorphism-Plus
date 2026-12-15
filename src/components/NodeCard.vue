@@ -10,7 +10,9 @@ import { Badge } from '@/components/ui/badge'
 import { CardX } from '@/components/ui/card-x'
 import { DataTooltip } from '@/components/ui/data-tooltip'
 import { ProgressThin } from '@/components/ui/progress-thin'
+import { useNodeMultiPingStats } from '@/composables/useNodeMultiPingStats'
 import { useNodePingDisplay } from '@/composables/useNodePingDisplay'
+import { getAuthSessionRevision } from '@/services/auth.service'
 import { useAppStore } from '@/stores/app'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatDateTime, getStatus, getUptimeDays } from '@/utils/helper'
 import { getNodeCardPingTaskId } from '@/utils/nodeCardPingBindings'
@@ -104,7 +106,6 @@ const diskPercentage = computed(() => getDiskPercentage(props.node))
 const diskStatus = computed(() => getStatus(diskPercentage.value))
 
 const {
-  pingStats,
   latencyRenderBars,
   lossRenderBars,
   latencyDisplay,
@@ -112,30 +113,36 @@ const {
   latencyPanelTooltip,
   lossPanelTooltip,
 } = useNodePingDisplay(() => props.node.uuid, {
-  enabled: () => props.pingEnabled && usesLegacyPingDisplay.value,
+  enabled: () => props.pingEnabled && usesLegacyPingDisplay.value && appStore.nodeCardPingDisplayMode === 'classic',
   retainSnapshotWhenDisabled: true,
   selectedTaskId: legacySelectedTaskId,
-  trend: () => appStore.nodeCardPingDisplayMode === 'timeline',
 })
 
 // The original no-binding path is a node summary, not a new task.
-const summaryLanes = computed<PingLane[]>(() => {
-  const stats = pingStats.stats.value
-  return [{
-    key: `summary:${legacySelectedTaskId.value ?? 'all'}`,
-    name: '节点汇总',
-    createdAt: parsePingTimestampMs(props.node.created_at),
-    aggregate: {
-      history: stats.history,
-      avgLatency: stats.avgLatency,
-      avgLoss: stats.avgLoss,
-      stale: pingStats.stale.value,
-      status: pingStats.error.value
-        ? 'error'
-        : stats.hasData ? 'data' : pingStats.loading.value ? 'pending' : 'confirmed_missing',
-    },
-  }]
-})
+const summaryId = computed(() => String(legacySelectedTaskId.value ?? 'all'))
+const summary = useNodeMultiPingStats(
+  () => props.node.uuid,
+  () => [{ taskId: summaryId.value, taskName: '节点汇总' }],
+  {
+    enabled: () => props.pingEnabled && usesLegacyPingDisplay.value
+      && appStore.nodeCardPingDisplayMode !== 'classic' && appStore.publicSettings?.record_enabled !== false
+      && appStore.publicSettings?.ping_record_preserve_time !== 0,
+    spec: () => appStore.nodeCardPingWindow,
+    retention: () => appStore.publicSettings?.ping_record_preserve_time,
+    eventSession: getAuthSessionRevision,
+    retainSnapshotWhenDisabled: () => appStore.publicSettings?.record_enabled !== false
+      && appStore.publicSettings?.ping_record_preserve_time !== 0,
+  },
+)
+const summaryLanes = computed<PingLane[]>(() => [{
+  key: `summary:${summaryId.value}`,
+  nodeUuid: props.node.uuid.trim().toLowerCase(),
+  taskId: legacySelectedTaskId.value ?? undefined,
+  name: '节点汇总',
+  createdAt: parsePingTimestampMs(props.node.created_at),
+  eventSession: getAuthSessionRevision(),
+  snapshot: summary.snapshotsByTaskId.value.get(summaryId.value),
+}])
 
 function getPingBarGridStyle(width: number, barCount: number): Record<string, string> {
   if (!barCount)
