@@ -149,6 +149,9 @@ for (const strategy of ['multi', 'legacy'] as const) {
       viewMode: 'list',
       hideEarth: true,
       disablePageAnimation: false,
+      // As in the card route test, keep real animation frames and timers.
+      // Do not re-enter the transitioning page twice for every routed RPC.
+      fixedRoutePingClock: true,
       nodeCount: 3,
       ...(strategy === 'multi' ? { nodeCardPingDisplayConfigV3: config } : { nodeCardPingTaskBindings: JSON.stringify({ [PRIMARY_NODE_UUID]: 202 }) }),
       nodeCardPingFixture: { metric: 'valid', thirdSharedTask: true },
@@ -156,8 +159,23 @@ for (const strategy of ['multi', 'legacy'] as const) {
     await page.goto('/')
     const row = page.getByRole('button', { name: '查看节点 主控-洛杉矶 详情', exact: true })
     const cell = row.locator(cellSelector)
+    // Observe entry in the page, before asking the trace recorder to snapshot
+    // and traverse the list. Re-resolve the current row on each rendered frame.
+    await page.waitForFunction(
+      () => {
+        const current = document.querySelector('[role="button"][aria-label="查看节点 主控-洛杉矶 详情"]')
+        return current && !/\bnode-row-switch-(?:enter-active|enter-from|move)\b/.test(current.className)
+          && !document.querySelector('.loading-cover')
+      },
+      undefined,
+      { polling: 'raf', timeout: 5000 },
+    )
     await expect(cell.locator('.grid > span')).toHaveCount(40)
     await expect.poll(() => cell.locator('.grid > span > span[class*="emerald"]').count()).toBeGreaterThan(0)
+    const snapshotTime = fixture.now()
+    expect(await page.evaluate(() => Date.now())).toBe(snapshotTime)
+    expect(fixture.timeline.length).toBeGreaterThan(0)
+    expect(fixture.timeline.every(entry => entry.requestAt === snapshotTime && entry.responseAt === snapshotTime)).toBe(true)
     // Do not dispatch a synthetic click behind the loading cover or while
     // the home subtree is still entering. Exercise the user's actual target.
     await expect(page.locator('.loading-cover')).toHaveCount(0)
@@ -167,15 +185,6 @@ for (const strategy of ['multi', 'legacy'] as const) {
       home.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
     // The rows enter after the home view, with a separate stagger and
     // transform. Do not start the leave measurement on a moving row.
-    // Watch the actual row in the rendering loop. Recalculating every
-    // accessible name during the stagger can stall mobile WebKit.
-    const entering = await row.elementHandle()
-    await page.waitForFunction(
-      element => element.isConnected && !/\bnode-row-switch-(?:enter-active|enter-from|move)\b/.test(element.className),
-      entering,
-      { polling: 'raf', timeout: 5000 },
-    )
-    await entering.dispose()
     expect(await row.evaluate(element => element.className)).not.toMatch(/\bnode-row-switch-(?:enter-active|enter-from|move)\b/)
     await expect.poll(() => row.evaluate(element =>
       element.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true)
