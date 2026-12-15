@@ -206,9 +206,14 @@ async function main() {
     await admin.goto(`${lab.base}/admin/settings/site`)
     await admin.getByPlaceholder('admin', { exact: true }).fill(lab.credentials.username)
     await admin.locator('input[type="password"]').fill(lab.credentials.password)
-    await admin.getByRole('button', { name: '登录', exact: true }).last().click()
+    // The official login reloads the settings route. The password field can
+    // disappear before that navigation commits; don't race it with a goto.
+    await Promise.all([
+      admin.waitForEvent('framenavigated', frame =>
+        frame === admin.mainFrame() && frame.url() === `${lab.base}/admin/settings/site`),
+      admin.getByRole('button', { name: '登录', exact: true }).last().click(),
+    ])
     await admin.waitForFunction(() => !document.querySelector('input[type="password"]'))
-    await admin.goto(`${lab.base}/admin/settings/site`)
     await admin.locator('input[type="text"]').first().waitFor()
     await expect(admin.locator('input[type="text"]').first()).toHaveValue('Synthetic SW Lab')
     await admin.keyboard.press('Escape')
