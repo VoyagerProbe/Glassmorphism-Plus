@@ -104,9 +104,13 @@ test('all card sizes preserve rows and rails; long remarks truncate and pills sh
   for (const size of ['mini', 'compact', 'comfortable', 'large']) {
     fixture.setThemeSetting('nodeCardSize', size)
     await page.goto('/')
-    if (size !== 'mini')
-      await page.reload()
     const card = page.locator('.node-card').first()
+    if (size !== 'mini') {
+      // The load event can precede the fixture responses. Refresh the
+      // populated card, not the in-flight WebKit navigation.
+      await expect(card.locator('[data-node-ping-task-id="202"]')).toContainText('200')
+      await page.reload()
+    }
     await expect(card.locator('[data-node-ping-task-id="202"]')).toContainText('200')
     const before = await geometry(card)
     for (const theme of ['light', 'dark']) {
