@@ -5,8 +5,6 @@ import { installKomariFixture } from './fixtures/komari'
 const { version } = JSON.parse(readFileSync('komari-theme.json', 'utf8'))
 const markdown = readFileSync(`src/release-notes/v${version}.md`, 'utf8')
 const lines = markdown.split(/\r?\n/u).filter(Boolean)
-const tableRows = lines.filter(line => line.startsWith('|') && !line.startsWith('| ---'))
-  .map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
 const comparison = lines.at(-1)!.match(/\((https:\/\/[^)]+)\)/u)![1]!
 
 test('embedded notes stay offline, ordered, selectable and modal', async ({ page, context, isMobile }) => {
@@ -47,43 +45,7 @@ test('embedded notes stay offline, ordered, selectable and modal', async ({ page
     expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollTop === 0)).toBe(true)
     await page.keyboard.press('Tab')
     expect(await panel.evaluate(el => el.contains(document.activeElement))).toBe(true)
-    if (close === 'escape') {
-      const viewport = body.getByRole('region', { name: '统计时间对照表' })
-      const table = viewport.getByRole('table')
-      await expect(table.getByRole('columnheader')).toHaveCount(5)
-      await expect(table.getByRole('cell')).toHaveCount(55)
-      expect(await table.locator('tr').evaluateAll(rows =>
-        rows.map(row => Array.from(row.cells, cell => cell.textContent?.trim())))).toEqual(tableRows)
-      await viewport.focus()
-      await expect(viewport).toBeFocused()
-      const geometry = await viewport.evaluate((el) => {
-        const cells = Array.from(el.querySelectorAll('th,td'))
-        return {
-          width: el.clientWidth,
-          content: el.scrollWidth,
-          fits: cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1),
-          size: getComputedStyle(cells[0]!).fontSize,
-        }
-      })
-      expect(geometry.fits).toBe(true)
-      expect(Number.parseFloat(geometry.size)).toBeGreaterThanOrEqual(14)
-      if (isMobile)
-        expect(geometry.content).toBeGreaterThan(geometry.width)
-      else
-        expect(geometry.content).toBeLessThanOrEqual(geometry.width + 1)
-      await expect(table.getByRole('columnheader').first()).toBeInViewport()
-      await test.info().attach('notes-table', { body: await panel.screenshot(), contentType: 'image/png' })
-      if (isMobile) {
-        await viewport.evaluate((el) => {
-          el.scrollLeft = el.scrollWidth
-        })
-        expect(await viewport.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
-      }
-      await expect(table.getByRole('columnheader').last()).toBeInViewport()
-      expect(await panel.evaluate(el => [el, document.documentElement].every(node =>
-        node.scrollWidth <= node.clientWidth + 1 && node.scrollLeft === 0))).toBe(true)
-      expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollLeft === 0)).toBe(true)
-    }
+    await expect(body.getByRole('table')).toHaveCount(0)
     const link = body.getByText(comparison, { exact: true })
     await link.scrollIntoViewIfNeeded()
     await expect(link).toBeInViewport()
@@ -100,4 +62,60 @@ test('embedded notes stay offline, ordered, selectable and modal', async ({ page
     expect(await page.evaluate(() => scrollY)).toBeCloseTo(scroll, 0)
   }
   expect(resources).toEqual([])
+})
+
+// Exercise the original 11-row table in a separate, local-only fixture.
+// The current-release test above must always use the untouched bundle.
+test('archived Ping table remains readable and scrolls only inside its own region', async ({ page, isMobile, baseURL }) => {
+  const historical = readFileSync('src/release-notes/v3.1.1.md', 'utf8').split(/\r?\n/u).filter(line => line.startsWith('|'))
+  const tableRows = historical.filter(line => !line.startsWith('| ---'))
+    .map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
+  await installKomariFixture(page, { hideEarth: true, nodeCount: 1, dark: !isMobile })
+  await page.setViewportSize(isMobile ? { width: 320, height: 560 } : { width: 1366, height: 800 })
+  await page.route(`${baseURL}/assets/*.js`, async (route) => {
+    const response = await route.fetch()
+    const script = await response.text()
+    const body = script.replace(/(\\n|\n)\[完整变更记录\]\(/u, (match, newline: string) =>
+      newline + historical.join(newline) + newline + match)
+    await route.fulfill({ response, body })
+  })
+  await page.goto('/')
+  await page.locator('footer [data-notes-trigger]').click()
+  const panel = page.getByRole('dialog').filter({ has: page.locator('[data-version-notes]') })
+  const body = panel.locator('[data-app-dialog-body]')
+  const viewport = body.getByRole('region', { name: '统计时间对照表' })
+  const table = viewport.getByRole('table')
+  await expect(table.getByRole('columnheader')).toHaveCount(5)
+  await expect(table.getByRole('cell')).toHaveCount(55)
+  expect(await table.locator('tr').evaluateAll(rows =>
+    rows.map(row => Array.from(row.cells, cell => cell.textContent?.trim())))).toEqual(tableRows)
+  await viewport.focus()
+  await expect(viewport).toBeFocused()
+  const geometry = await viewport.evaluate((el) => {
+    const cells = Array.from(el.querySelectorAll('th,td'))
+    return {
+      width: el.clientWidth,
+      content: el.scrollWidth,
+      fits: cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1),
+      size: getComputedStyle(cells[0]!).fontSize,
+    }
+  })
+  expect(geometry.fits).toBe(true)
+  expect(Number.parseFloat(geometry.size)).toBeGreaterThanOrEqual(14)
+  if (isMobile)
+    expect(geometry.content).toBeGreaterThan(geometry.width)
+  else
+    expect(geometry.content).toBeLessThanOrEqual(geometry.width + 1)
+  await expect(table.getByRole('columnheader').first()).toBeInViewport()
+  await test.info().attach('notes-table', { body: await panel.screenshot(), contentType: 'image/png' })
+  if (isMobile) {
+    await viewport.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+    })
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  }
+  await expect(table.getByRole('columnheader').last()).toBeInViewport()
+  expect(await panel.evaluate(el => [el, document.documentElement].every(node =>
+    node.scrollWidth <= node.clientWidth + 1 && node.scrollLeft === 0))).toBe(true)
+  expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollLeft === 0)).toBe(true)
 })

@@ -2,10 +2,14 @@
    provides the card layer; use the live palette for the inset layers. */
 .ping-monitor,
 .node-card-ping-task-tooltip {
+  --amber: #9c5d03;
+  --orange: #c0410c;
   --outage: #8c0921;
   --no-sample: #b52943;
 }
 .dark :is(.ping-monitor, .node-card-ping-task-tooltip) {
+  --amber: #ffc565;
+  --orange: #ff9168;
   --outage: #ff4d55;
   --no-sample: #ff909c;
 }
@@ -21,8 +25,6 @@
   --edge: var(--glass-light-border, var(--border));
   --panel: var(--glass-light-control, var(--secondary));
   --cyan: #0284b9;
-  --amber: #9c5d03;
-  --orange: #c0410c;
   --good: #079669;
   --wave: color-mix(in srgb, var(--cyan) 90%, var(--ink));
   --rail: color-mix(in srgb, var(--quiet) 24%, transparent);
@@ -34,14 +36,14 @@
   --edge: var(--glass-dark-border, var(--border));
   --panel: var(--glass-dark-control, var(--secondary));
   --cyan: #56ceff;
-  --amber: #ffc565;
-  --orange: #ff9168;
   --good: #34d7ae;
+}
+.color-vision-friendly :is(.ping-monitor, .node-card-ping-task-tooltip) {
+  --amber: var(--warning);
+  --orange: var(--info);
 }
 .color-vision-friendly .ping-monitor {
   --cyan: var(--chart-1);
-  --amber: var(--warning);
-  --orange: var(--info);
   --good: var(--chart-3);
 }
 @supports not (color: color-mix(in srgb, red, blue)) {
@@ -71,8 +73,6 @@
   --caption: 17px;
   --lane-title: 19px;
   --lane-inset: 4.5px;
-  --recap-line: 17px;
-  --recap-type: 11.1px;
   --lane-pad: 10px;
   --lane-gap: 5px;
   display: grid;
@@ -101,8 +101,6 @@
   --caption: 15px;
   --lane-title: 18px;
   --lane-inset: 4px;
-  --recap-line: 16px;
-  --recap-type: 10.9px;
   --lane-pad: 9px;
   --lane-gap: 4px;
 }
@@ -124,8 +122,6 @@
   --caption: 19px;
   --lane-title: 20px;
   --lane-inset: 5px;
-  --recap-line: 18px;
-  --recap-type: 11.4px;
   --lane-pad: 11px;
   --lane-gap: 6px;
 }
@@ -147,8 +143,6 @@
   --caption: 20px;
   --lane-title: 22px;
   --lane-inset: 6px;
-  --recap-line: 20px;
-  --recap-type: 11.6px;
   --lane-pad: 12px;
   --lane-gap: 7px;
 }
@@ -245,124 +239,6 @@
 .ping-monitor .timeline .ping-plot {
   grid-area: 2 / 1 / 3 / -1;
   isolation: isolate;
-}
-/* Paint behind the existing third grid row, up to the middle of the 2px
-   plot gap. Only the wash reaches the lane's rounded bottom corners. */
-.ping-monitor .timeline .lane::before {
-  content: '';
-  grid-area: 3 / 1 / 4 / -1;
-  align-self: stretch;
-  margin: -1px calc(-1 * var(--pad)) calc(-1 * var(--lane-inset));
-  border-end-start-radius: inherit;
-  border-end-end-radius: inherit;
-  background: var(--quiet);
-  opacity: 0.035;
-  pointer-events: none;
-}
-.dark .ping-monitor .timeline .lane::before {
-  background: #000;
-  opacity: 0.065;
-}
-.ping-monitor .loss-recap::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: -1px;
-  block-size: 1px;
-  color: var(--ink);
-  background: linear-gradient(90deg, transparent, currentColor 16%, currentColor 84%, transparent);
-  opacity: 0.17;
-  pointer-events: none;
-}
-.ping-monitor .loss-recap {
-  grid-area: 3 / 1 / 4 / -1;
-  position: relative;
-  container: ping-recap / inline-size;
-  display: flex;
-  flex-flow: row nowrap;
-  align-items: center;
-  justify-content: flex-start;
-  column-gap: 16px;
-  min-inline-size: 0;
-  min-block-size: var(--recap-line);
-  color: var(--quiet);
-  font-size: clamp(10px, 3.3cqi, var(--recap-type));
-}
-.ping-monitor .recap-item {
-  --icon-gap: 5px;
-  --time-gap: 6px;
-  --dot-gap: 4px;
-  display: inline-flex;
-  flex: none;
-  inline-size: max-content;
-  align-items: center;
-  justify-content: flex-start;
-  min-block-size: var(--recap-line);
-  margin: 0;
-  padding: 0;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ping-monitor .loss-recap .symbol {
-  width: 6.5px;
-  height: 6.5px;
-  margin-inline: 1.25px calc(1.25px + var(--icon-gap));
-}
-.ping-monitor .recap-cross {
-  width: 9px;
-  height: 9px;
-  margin-inline-end: var(--icon-gap);
-}
-.ping-monitor .recap-period {
-  margin-inline-end: var(--time-gap);
-}
-.ping-monitor .recap-dot {
-  margin-inline: var(--dot-gap);
-}
-.ping-monitor .loss-recap :is(.recap-cross, strong) {
-  color: var(--mark);
-}
-/* Size for two entries even when only one is present. Budget 14 tabular
-   digits per entry (time, rate and three-digit ms) in the actual font. */
-@container ping-lane (width <= 350px) {
-  .ping-monitor .loss-recap {
-    column-gap: 12px;
-  }
-}
-@container ping-lane (width <= 326px) {
-  .ping-monitor .loss-recap {
-    column-gap: 8px;
-  }
-}
-@container ping-recap (width < calc(28ch + 8.6em + 72px)) {
-  .ping-monitor .recap-item {
-    --icon-gap: 4px;
-    --time-gap: 4px;
-    --dot-gap: 2px;
-  }
-}
-@container ping-recap (width < calc(28ch + 8.6em + 58px)) {
-  .ping-monitor .recap-item {
-    font-size: min(1em, max(10px, 3.1cqi));
-    letter-spacing: -0.015em;
-  }
-  .ping-monitor .recap-latency {
-    word-spacing: -0.12em;
-  }
-}
-/* Keep the full period in the button title and accessible name. */
-@container ping-recap (width < calc(28ch + 8.6em + 44px)) and (width < 30em) {
-  .ping-monitor .recap-period > span + span {
-    display: none;
-  }
-}
-@container ping-recap (width < 24em) {
-  .ping-monitor .recap-item {
-    --icon-gap: 2px;
-    --time-gap: 2px;
-    --dot-gap: 1px;
-  }
 }
 .ping-monitor .timeline .number {
   display: inline-flex;
@@ -527,12 +403,16 @@
 .ping-monitor [data-mark='ok'] {
   --mark: var(--good);
 }
-.ping-monitor .log-line strong,
-.ping-monitor .loss:is([data-mark='minor'], [data-mark='major'], [data-mark='outage']) {
-  color: var(--mark);
+:is(.ping-monitor, .node-card-ping-task-tooltip) [data-ping-loss-ink] {
+  -webkit-text-fill-color: currentColor;
 }
-:is(.ping-monitor, .node-card-ping-task-tooltip) [data-tone='outage'],
-.ping-monitor :is(.loss-recap, .log-line) [data-tone='outage'] {
+:is(.ping-monitor, .node-card-ping-task-tooltip) [data-ping-loss-ink='yellow'] {
+  color: var(--amber);
+}
+:is(.ping-monitor, .node-card-ping-task-tooltip) [data-ping-loss-ink='orange'] {
+  color: var(--orange);
+}
+:is(.ping-monitor, .node-card-ping-task-tooltip) :is([data-tone='outage'], [data-ping-loss-ink='red']) {
   color: var(--outage);
 }
 .ping-monitor .symbol {
@@ -615,8 +495,8 @@
 }
 .ping-monitor .wave {
   stroke: var(--wave);
-  stroke-width: 1.4;
-  stroke-linecap: round;
+  stroke-width: 1.55;
+  stroke-linecap: butt;
   stroke-linejoin: round;
   fill: none;
 }
@@ -641,22 +521,24 @@
   aspect-ratio: 1;
   color: var(--mark);
 }
-/* Scoped to the trend. Keep the task status dot, palette and event wells
-   independent from the selected reading and the two recap items. */
+/* The stroke and outage artwork are independent of percentage text. */
 .ping-monitor .timeline {
   --trend-wait: #8693a3;
   --trend-wait-alpha: 0.16;
+  --trend-dots: #415f79;
+  --trend-area: #289fce;
 }
 .dark .ping-monitor .timeline {
   --trend-wait: #b0bccb;
   --trend-wait-alpha: 0.13;
+  --trend-dots: #b9ccd9;
+  --trend-area: #57caff;
 }
-/* Only the partial-loss diamond; the percentage retains its severity color. */
-.ping-monitor .timeline .recap-item:is([data-mark='minor'], [data-mark='major']) > .symbol {
-  background-color: #ff9800;
+.ping-monitor .timeline :is([data-stroke='loss'], [data-stroke='isolated']) .wave {
+  stroke: #ff0000;
 }
-.ping-monitor .timeline line.wave {
-  stroke-linecap: butt;
+.ping-monitor .timeline [data-stroke='isolated'] .wave {
+  stroke-width: 3;
 }
 .ping-monitor .timeline [data-band='waiting'] {
   fill: var(--trend-wait);
@@ -683,11 +565,12 @@
 .ping-monitor .cursor.pinned {
   box-shadow: inset 0 0 0 1px var(--wave);
 }
-/* Keep the cell and dashed guide under the outlined duration text. The
-   outage layer owns the sole pin frame in this lane. */
-.ping-monitor .timeline .cursor.outage-guide {
-  z-index: -1;
+/* Only the originating lane draws a frame. Every lane keeps its cell guide. */
+.ping-monitor .timeline .cursor:is(.linked, .outage-guide) {
   box-shadow: none;
+}
+.ping-monitor .timeline .cursor.outage-guide {
+  background: transparent;
 }
 .ping-monitor .time-footer {
   padding-inline: var(--pad);
@@ -1053,6 +936,27 @@
   }
   .ping-monitor .timeline .line-title {
     font-size: 11px;
+  }
+}
+/* Keep both legend labels. If text metrics still need more room, move
+   the legend as a unit rather than clipping its last character. */
+@container ping-card (width < 280px) {
+  .ping-monitor[data-view='timeline'] .monitor-head {
+    --unit: 11px;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .ping-monitor[data-view='timeline'] .range {
+    padding-inline: 0;
+    gap: 2px;
+  }
+  .ping-monitor[data-view='timeline'] .unlock {
+    flex: 0 0 var(--title);
+  }
+  .ping-monitor[data-view='timeline'] .monitor-legend,
+  .ping-monitor[data-view='timeline'] .monitor-legend > span {
+    display: flex;
+    gap: 2px;
   }
 }
 @container ping-card (max-width: 268px) {

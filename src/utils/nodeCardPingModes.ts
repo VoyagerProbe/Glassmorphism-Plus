@@ -3,7 +3,7 @@ import type { CardWindow } from '@/utils/pingTime'
 import { combineTotals, readings } from '@/utils/cardProbeTotals'
 import { formatDateTime } from '@/utils/helper'
 import { classifyNodeCardLatency, latencyBucketSeverity } from '@/utils/nodeCardPingPresentation'
-import { describePingTask, formatPingLoss } from '@/utils/pingTaskSummary'
+import { describePingTask, pingLossDisplay } from '@/utils/pingTaskSummary'
 import { createCardPingWindow, parsePingTimestampMs } from '@/utils/pingTime'
 
 export type PingView = 'timeline' | 'events'
@@ -54,10 +54,11 @@ function markFor(loss: number | null, missing: boolean, unreachable: boolean): P
 
 // Color each reading independently. Full loss can coexist with a valid
 // latency, and formatting a percentage must never promote it to an outage.
-export function pingValueTones(unreachable: boolean, loss: number | null | undefined, missing = false) {
+export function pingValueDisplay(unreachable: boolean, loss: number | null | undefined, gapLabel?: string) {
   return {
-    latencyTone: missing ? 'gap' : unreachable ? 'outage' : undefined,
-    lossTone: missing ? 'gap' : loss === 100 ? 'outage' : undefined,
+    ...(gapLabel ? { lossLabel: gapLabel, lossInk: undefined } : pingLossDisplay(loss)),
+    latencyTone: gapLabel ? 'gap' : unreachable ? 'outage' : undefined,
+    lossTone: gapLabel ? 'gap' : undefined,
   }
 }
 
@@ -76,10 +77,10 @@ function projectBucket(period: Interval | undefined, point: NodeCardPingHistoryP
   const mark = markFor(loss ?? (peakLoss && peakLoss > 0 ? peakLoss * 100 : null), confirmedMissing, outage)
   const observed = latency !== null || loss !== null
   const latencyLabel = confirmedMissing ? missingLabel : latencyText(latency, outage)
-  const lossLabel = confirmedMissing ? missingLabel : formatPingLoss(loss)
+  const display = pingValueDisplay(outage, loss, confirmedMissing ? missingLabel : undefined)
   const detail = !observed
     ? failed ? '更新失败' : confirmedMissing ? missingLabel : '—'
-    : `${lossLabel} · ${latencyLabel}`
+    : `${display.lossLabel} · ${latencyLabel}`
   return {
     period,
     totals: point?.totals,
@@ -90,9 +91,8 @@ function projectBucket(period: Interval | undefined, point: NodeCardPingHistoryP
     mark,
     severity,
     latencyLabel,
-    lossLabel,
+    ...display,
     detail,
-    ...pingValueTones(outage, loss, confirmedMissing),
   }
 }
 
@@ -155,9 +155,9 @@ export function overview(cells: Bucket[]): Bucket {
   const mark = priority.find(kind => cells.some(cell => cell.mark === kind))
     ?? (cells.every(cell => cell.mark === 'ok') ? 'ok' : 'waiting')
   const latencyLabel = missing ? first.latencyLabel : latencyText(latency, outage)
-  const lossLabel = missing ? first.lossLabel : formatPingLoss(loss)
+  const display = pingValueDisplay(outage, loss, missing ? first.lossLabel : undefined)
   const detail = [
-    `${lossLabel} · ${latencyLabel}`,
+    `${display.lossLabel} · ${latencyLabel}`,
     ...cells.map(cell => `${cell.period!.full}：${cell.detail}`),
   ].join('\n')
   return {
@@ -166,13 +166,12 @@ export function overview(cells: Bucket[]): Bucket {
     latency,
     loss,
     latencyLabel,
-    lossLabel,
+    ...display,
     mark,
     detail,
     observed: cells.some(cell => cell.observed),
     confirmedMissing: missing,
     severity: outage ? 'unreachable' : classifyNodeCardLatency(latency),
-    ...pingValueTones(outage, loss, missing),
   }
 }
 
@@ -293,10 +292,7 @@ function projectLane(lane: PingLane, periods: Interval[], spec: CardWindow, onli
   })
 
   // Use the plot's confirmed markers in window order, even during a refresh.
-  // A gap belongs to the event log, not to the trend's incident recap.
-  const incidents = records.filter(item => item.mark === 'outage' || item.mark === 'major' || item.mark === 'minor')
-  const lossCount = incidents.length
-  const latest = incidents.slice(-2)
+  const lossCount = records.filter(item => item.mark === 'outage' || item.mark === 'major' || item.mark === 'minor').length
 
   // Recompute over the visible half-open interval, even if the shared
   // clock has rolled forward while a refresh is still in flight.
@@ -310,10 +306,9 @@ function projectLane(lane: PingLane, periods: Interval[], spec: CardWindow, onli
   const unreachable = avgLoss === 100 && avgLatency === null && hasSamples
     && buckets.every(cell => cell.mark === 'outage')
   const summary = {
-    ...pingValueTones(unreachable, avgLoss, allMissing),
+    ...pingValueDisplay(unreachable, avgLoss, allMissing ? missingLabel : undefined),
     mark: markFor(avgLoss, allMissing, unreachable),
     latencyLabel: allMissing ? missingLabel : latencyText(avgLatency, unreachable),
-    lossLabel: allMissing ? missingLabel : formatPingLoss(avgLoss),
   }
   function stateLabel() {
     if (lane.unavailable)
@@ -344,7 +339,6 @@ function projectLane(lane: PingLane, periods: Interval[], spec: CardWindow, onli
     events,
     eventPending,
     records,
-    latest,
     hideStatus,
     lossCount,
     healthy,

@@ -5,7 +5,7 @@ import { computed, onDeactivated, ref, watch } from 'vue'
 type Monitor = ReturnType<typeof projectPingLanes>
 
 export function usePingCursor(root: Ref<HTMLElement | null>, model: Ref<Monitor>, identity: () => string) {
-  const pinned = ref<PingSelection | null>(null)
+  const pinned = ref<(PingSelection & { source?: string }) | null>(null)
   const hover = ref<PingSelection | null>(null)
   const cursor = computed(() => pinned.value ?? hover.value)
   const index = computed(() => {
@@ -19,9 +19,9 @@ export function usePingCursor(root: Ref<HTMLElement | null>, model: Ref<Monitor>
     ? model.value.periods.findIndex(p => p.start === cursor.value?.start)
     : -1)
 
-  function target(i: number, detail: boolean) {
+  function target(i: number, detail: boolean, source?: string) {
     const period = (detail ? model.value.periods : model.value.columns)[i]
-    return period ? { ...period, detail } : null
+    return period ? { ...period, detail, source } : null
   }
   function clear() {
     pinned.value = null
@@ -31,16 +31,16 @@ export function usePingCursor(root: Ref<HTMLElement | null>, model: Ref<Monitor>
     if (!pinned.value)
       hover.value = target(i, detail)
   }
-  function toggle(i: number, detail = false) {
-    const next = target(i, detail)
+  function toggle(i: number, detail = false, source?: string) {
+    const next = target(i, detail, source)
     const release = pinned.value && next && pinned.value.start === next.start
-      && pinned.value.end === next.end && pinned.value.detail === detail
+      && pinned.value.end === next.end && pinned.value.detail === detail && pinned.value.source === source
     hover.value = null
     pinned.value = release ? null : next
   }
-  function move(i: number) {
+  function move(i: number, source?: string) {
     if (pinned.value)
-      pinned.value = target(i, false)
+      pinned.value = target(i, false, source)
     else
       inspect(i)
   }

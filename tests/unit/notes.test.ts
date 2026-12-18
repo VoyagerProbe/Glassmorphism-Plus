@@ -23,7 +23,9 @@ test('only the current reviewed Markdown subset can be shipped', () => {
 })
 
 test('the Ping table matches all configured windows, defaults and real display widths', () => {
-  const tables = parseNotes(notes, version, previous).filter(block => block.kind === 'table')
+  // The full table remains in the release that introduced the time settings.
+  const archive = readFileSync('src/release-notes/v3.1.1.md', 'utf8')
+  const tables = parseNotes(archive, '3.1.1', '3.1.0').filter(block => block.kind === 'table')
   expect(tables).toHaveLength(1)
   const table = tables[0]!
   expect(table.headers).toEqual(['展示模式', '回看时长', '基础统计间隔', '每个 Bucket 覆盖时间', '展示数量'])
@@ -53,7 +55,7 @@ test('the Ping table matches all configured windows, defaults and real display w
   }
   expect(rows).toHaveLength(11)
   expect(table.rows).toEqual(rows)
-  expect(parseNotes(notes.replaceAll('\n', '\r\n'), version, previous).filter(block => block.kind === 'table')).toEqual(tables)
+  expect(parseNotes(archive.replaceAll('\n', '\r\n'), '3.1.1', '3.1.0').filter(block => block.kind === 'table')).toEqual(tables)
 })
 
 test('notes reject malformed or non-text table cells rather than hiding content', () => {

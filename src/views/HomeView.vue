@@ -352,14 +352,13 @@ const deferNodeCards = computed(() => appStore.nodeViewMode === 'card' && nodeLi
 function getDeferredNodeCardHeight(_nodeUuid: string): number {
   const size = appStore.nodeCardSize
   const legacyBaseHeight = { mini: 220, compact: 270, comfortable: 310, large: 350 }[size]
-  // Include one recap line per timeline lane in the pre-mount estimate.
-  // The mounted card sizes itself from the actual lane width and count.
+  // The trend's pre-mount lane includes only its title, plot and spacing.
   const mode = appStore.nodeCardPingDisplayMode
   if (mode !== 'classic') {
     const count = appStore.nodeCardMultiPingRuntimeConfig.config.global.threeNetworkEnabled ? 3 : 1
     const body = legacyBaseHeight - { mini: 28, compact: 44, comfortable: 48, large: 56 }[size]
     const [fixed, lane] = mode === 'timeline'
-      ? ({ mini: [37, 76], compact: [44, 83], comfortable: [49, 90], large: [54, 101] } as const)[size]
+      ? ({ mini: [37, 58], compact: [44, 64], comfortable: [49, 70], large: [54, 79] } as const)[size]
       : ({ mini: [194, 33], compact: [228, 39], comfortable: [253, 45], large: [280, 49] } as const)[size]
     return body + fixed + count * lane
   }

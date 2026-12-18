@@ -2,8 +2,8 @@
 import type { NodeCardPingPairSnapshot } from '@/types/node-card-ping'
 import type { PingTaskDescription } from '@/utils/pingTaskSummary'
 import { computed } from 'vue'
-import { pingValueTones } from '@/utils/nodeCardPingModes'
-import { formatClassicLoss, formatPingLoss } from '@/utils/pingTaskSummary'
+import { pingValueDisplay } from '@/utils/nodeCardPingModes'
+import { formatClassicLoss } from '@/utils/pingTaskSummary'
 
 const props = defineProps<{
   taskId: number
@@ -19,17 +19,17 @@ const props = defineProps<{
 
 const latest = computed(() => props.classic
   ? undefined
-  : pingValueTones(
+  : pingValueDisplay(
       props.current.currentUnreachable,
       props.current.loss,
-      !!props.gapLabel,
+      props.gapLabel,
     ))
 const average = computed(() => props.classic
   ? undefined
-  : pingValueTones(
+  : pingValueDisplay(
       !!props.averageUnreachable,
       props.snapshot?.avgLoss,
-      !!props.gapLabel,
+      props.gapLabel,
     ))
 const missing = computed(() => props.eventLine ? '—' : '-')
 const tooltipLatencyText = computed(() => props.current.currentUnreachable
@@ -39,14 +39,14 @@ const tooltipLossText = computed(() => {
   const loss = props.current.loss
   if (loss === null)
     return missing.value
-  return props.classic ? formatClassicLoss(loss) : formatPingLoss(loss)
+  return latest.value?.lossLabel ?? formatClassicLoss(loss)
 })
 const averageLatencyText = computed(() => props.snapshot?.avgLatency === null || props.snapshot?.avgLatency === undefined
   ? props.averageUnreachable ? '不可达' : missing.value
   : `${Math.round(props.snapshot.avgLatency)} ms`)
 const averageLossText = computed(() => props.snapshot?.avgLoss === null || props.snapshot?.avgLoss === undefined
   ? missing.value
-  : props.classic ? `${props.snapshot.avgLoss.toFixed(1)}%` : formatPingLoss(props.snapshot.avgLoss))
+  : average.value?.lossLabel ?? `${props.snapshot.avgLoss.toFixed(1)}%`)
 const latestSampleText = computed(() => props.snapshot?.latestSampleAt
   ? new Date(props.snapshot.latestSampleAt).toLocaleString()
   : missing.value)
@@ -64,7 +64,7 @@ const sourceText = computed(() => props.snapshot?.source
     <dt>当前延迟</dt><dd :data-tone="latest?.latencyTone">
       {{ gapLabel ?? tooltipLatencyText }}
     </dd>
-    <dt>当前丢包</dt><dd :data-tone="latest?.lossTone">
+    <dt>当前丢包</dt><dd :data-tone="latest?.lossTone" :data-ping-loss-ink="latest?.lossInk">
       {{ gapLabel ?? tooltipLossText }}
     </dd>
     <template v-if="!eventLine && !hideStatus">
@@ -75,7 +75,7 @@ const sourceText = computed(() => props.snapshot?.source
     <dt>窗口平均延迟</dt><dd :data-tone="average?.latencyTone">
       {{ gapLabel ?? averageLatencyText }}
     </dd>
-    <dt>窗口平均丢包</dt><dd :data-tone="average?.lossTone">
+    <dt>窗口平均丢包</dt><dd :data-tone="average?.lossTone" :data-ping-loss-ink="average?.lossInk">
       {{ gapLabel ?? averageLossText }}
     </dd>
     <dt>最新真实样本</dt><dd>{{ latestSampleText }}</dd>

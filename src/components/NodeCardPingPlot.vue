@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { timelineBands } from '@/utils/nodeCardPingCurve'
 import type { PingRow, PingView } from '@/utils/nodeCardPingModes'
 import { Icon } from '@iconify/vue'
 import { computed, ref, useId } from 'vue'
 import { pingCardIcons } from '@/constants/pingCardIcons'
-import { timelineBands, timelineRuns } from '@/utils/nodeCardPingCurve'
+import { timelineRuns, timelineStrokeRanges } from '@/utils/nodeCardPingCurve'
 import { timelineScale } from '@/utils/nodeCardPingModes'
 import NodeCardPingOutages from './NodeCardPingOutages.vue'
 
@@ -14,6 +15,10 @@ const props = defineProps<{
   active: number
   detail: number
   pinned: boolean
+  primary: boolean
+  bands?: ReturnType<typeof timelineBands>
+  pinnedRun?: number
+  duration: string
 }>()
 
 const emit = defineEmits<{
@@ -28,7 +33,7 @@ const count = computed(() => props.row.buckets.length)
 const cursor = computed(() => props.active < 0 ? count.value - 1 : props.active)
 const description = computed(() => {
   const cell = props.row.details[props.detail] ?? props.row.buckets[cursor.value]
-  return cell?.period ? `${cell.period.full}，${cell.detail}` : props.row.state || '—'
+  return cell?.period ? `${cell.period.full}，${cell.detail}${props.duration}` : props.row.state || '—'
 })
 
 // SVG, cursor, keyboard and hit detection all use the projected row length.
@@ -37,14 +42,17 @@ const columnPercent = computed(() => 100 / count.value)
 const barWidth = computed(() => step.value * 0.74)
 const plotTop = 7
 const plotBottom = 43 - plotTop
+const areaBottom = 43 * 35.65 / 36
 const columns = computed(() => {
   const buckets = props.row.buckets
   const scale = timeline.value ? timelineScale(buckets) : null
-  const bands = timeline.value ? timelineBands(buckets, props.row.sample === 'waiting') : null
   return buckets.map((cell, index) => ({
     index,
     mark: cell.mark,
-    band: bands?.get(index),
+    band: props.bands?.get(index),
+    period: cell.period,
+    left: edge(index),
+    right: edge(index + 1),
     missing: cell.confirmedMissing,
     severity: cell.severity,
     center: `${(index + 0.5) * columnPercent.value}%`,
@@ -73,54 +81,13 @@ const plotTitle = computed(() => {
 
 const runs = computed(() => timelineRuns(columns.value))
 
-// Keep the same 400 × 43 projection as the waveform. The light offsets are
-// defined relative to a 36px-tall plot, not to a particular card density.
-const unitY = 43 / 36
-const glows = computed(() => {
-  const losses = columns.value.filter(c => c.band?.state === 'loss')
-  return losses.map(({ index, band }, i) => {
-    const end = band!.end
-    const left = edge(index)
-    const width = edge(end) - left
-    const ys = columns.value.slice(index, end).map(c => c.y!)
-    const high = Math.min(...ys)
-    const low = Math.max(...ys)
-    // A single normal cell between runs separates their clips, not their intensity.
-    const isolated = end === index + 1
-      && (losses[i - 1]?.band?.end ?? -Infinity) < index - 1
-      && (losses[i + 1]?.index ?? Infinity) > index + 2
-    return {
-      clip: `${uid}-light-${index}`,
-      left,
-      width,
-      isolated,
-      top: Math.max(unitY, high - 5.8 * unitY),
-      cy: (high + low) / 2 + 1.5 * unitY,
-      ry: (low - high) / 2 + (isolated ? 7 : 6) * unitY,
-    }
-  })
-})
+const strokes = computed(() => timelineStrokeRanges(columns.value))
 
-const outages = computed(() => columns.value.flatMap(({ index, band }) => {
-  if (band?.state !== 'outage')
-    return []
-  const first = props.row.buckets[index]!.period!
-  const last = props.row.buckets[band.end - 1]!.period!
-  return [{
-    start: index,
-    end: band.end,
-    left: edge(index),
-    right: edge(band.end),
-    label: `${(last.end - first.start) / 60000}m`,
-  }]
-}))
+const outages = computed(() => columns.value.flatMap(({ index, left, band }) =>
+  band?.state === 'outage' ? [{ start: index, left, right: edge(band.end) }] : [],
+))
 
-// A cursor always identifies a single cell. Only its outline follows the
-// merged outage on this particular lane; a sibling may still have a reading.
 const overOutage = computed(() => timeline.value && columns.value[props.active]?.mark === 'outage')
-const pinnedRun = computed(() => props.pinned && overOutage.value
-  ? outages.value.find(span => span.start <= props.active && props.active < span.end)?.start
-  : undefined)
 
 function hit(event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -223,26 +190,18 @@ function select(event: MouseEvent) {
         <clipPath v-if="!timeline" :id="`${uid}-well`">
           <rect :width="barWidth" height="26" rx="3" />
         </clipPath>
-        <linearGradient v-if="timeline" :id="`${uid}-fade`" x1="0" x2="0" y1="0" y2="1">
-          <stop stop-color="var(--wave)" stop-opacity=".26" />
-          <stop offset="1" stop-color="var(--wave)" stop-opacity=".015" />
+        <linearGradient v-if="timeline" :id="`${uid}-fade`" gradientUnits="objectBoundingBox" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="var(--trend-area)" stop-opacity=".38" />
+          <stop offset=".32" stop-color="var(--trend-area)" stop-opacity=".27" />
+          <stop offset=".74" stop-color="var(--trend-area)" stop-opacity=".115" />
+          <stop offset="1" stop-color="var(--trend-area)" stop-opacity=".012" />
         </linearGradient>
-        <template v-if="timeline && glows.length">
-          <linearGradient :id="`${uid}-glow`" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="var(--orange)" stop-opacity="0" />
-            <stop offset=".25" stop-color="var(--orange)" stop-opacity=".56" />
-            <stop offset=".49" stop-color="var(--orange)" stop-opacity=".42" />
-            <stop offset=".82" stop-color="var(--orange)" stop-opacity=".14" />
-            <stop offset="1" stop-color="var(--orange)" stop-opacity="0" />
-          </linearGradient>
-          <radialGradient :id="`${uid}-beam`">
-            <stop stop-color="var(--orange)" stop-opacity=".98" />
-            <stop offset=".38" stop-color="var(--orange)" stop-opacity=".68" />
-            <stop offset=".74" stop-color="var(--orange)" stop-opacity=".22" />
-            <stop offset="1" stop-color="var(--orange)" stop-opacity="0" />
-          </radialGradient>
-          <clipPath v-for="light in glows" :id="light.clip" :key="light.clip">
-            <rect :x="light.left" :width="light.width" height="43" rx="1.3" :ry="1.3 * unitY" />
+        <template v-if="timeline && strokes.length > 1">
+          <clipPath v-for="layer in strokes" :id="`${uid}-${layer.kind}`" :key="layer.kind">
+            <rect
+              v-for="span in layer.spans" :key="span.start"
+              :x="edge(span.start)" :width="edge(span.end) - edge(span.start)" height="43"
+            />
           </clipPath>
         </template>
         <pattern :id="`${uid}-gap`" width="6" height="6" patternUnits="userSpaceOnUse">
@@ -279,32 +238,22 @@ function select(event: MouseEvent) {
         </template>
       </g>
       <template v-if="timeline">
-        <template v-for="run in runs" :key="run.start">
-          <path v-if="run.start !== run.end" :d="`${run.d} L${run.end} 43 H${run.start} Z`" :fill="`url(#${uid}-fade)`" />
-        </template>
-        <g v-for="light in glows" :key="light.clip" :clip-path="`url(#${light.clip})`" :opacity="light.isolated ? 1 : 0.79">
-          <rect
-            data-band="loss" :x="light.left" :width="light.width" :y="light.top" :height="43 - light.top"
-            :fill="`url(#${uid}-glow)`"
-          />
-          <ellipse
-            :cx="light.left + light.width / 2" :cy="light.cy" :rx="light.width * 0.69" :ry="light.ry"
-            :fill="`url(#${uid}-beam)`" :opacity="light.isolated ? 0.98 : 0.74"
-          />
+        <path
+          v-for="run in runs" :key="run.start"
+          :d="`${run.d} V${areaBottom} H${run.start} Z`" :fill="`url(#${uid}-fade)`"
+        />
+        <g
+          v-for="layer in strokes" :key="layer.kind" :data-stroke="layer.kind"
+          :clip-path="strokes.length > 1 ? `url(#${uid}-${layer.kind})` : undefined"
+        >
+          <path v-for="run in runs" :key="run.start" :d="run.d" class="wave" vector-effect="non-scaling-stroke" />
         </g>
-        <template v-for="run in runs" :key="run.start">
-          <line
-            v-if="run.start === run.end" class="wave" vector-effect="non-scaling-stroke"
-            :x1="run.start - step * 0.36" :x2="run.start + step * 0.36" :y1="run.y" :y2="run.y"
-          />
-          <path v-else :d="run.d" class="wave" vector-effect="non-scaling-stroke" />
-        </template>
         <NodeCardPingOutages v-if="outages.length" :spans="outages" :pinned-run="pinnedRun" />
       </template>
     </svg>
     <span
       v-if="active >= 0" aria-hidden="true" class="cursor"
-      :class="{ pinned, 'outage-guide': overOutage, 'over-outage': !timeline && columns[active]?.mark === 'outage' }"
+      :class="{ pinned, 'linked': pinned && !primary, 'outage-guide': overOutage, 'over-outage': !timeline && columns[active]?.mark === 'outage' }"
       :style="{ left: `${active * columnPercent}%`, width: `${columnPercent}%` }"
     />
     <template v-if="!timeline">

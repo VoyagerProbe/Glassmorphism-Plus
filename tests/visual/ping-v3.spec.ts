@@ -24,31 +24,41 @@ import {
 import { installKomariFixture, PRIMARY_NODE_UUID } from './fixtures/komari'
 
 test.describe('Card latency trend paths', () => {
-  function runs(...values: (number | null)[]) {
-    return timelineRuns(values.map((y, i) => ({ x: 10 + i * 12, y })))
+  function cell(i: number, y: number | null) {
+    return { left: 4 + i * 12, x: 10 + i * 12, right: 16 + i * 12, y, period: { start: i, end: i + 1 } }
   }
+
+  function runs(...values: (number | null)[]) {
+    return timelineRuns(values.map((y, i) => cell(i, y)))
+  }
+
+  test('a missing time interval or invalid height breaks even adjacent array entries', () => {
+    expect(timelineRuns([cell(0, 0), cell(2, 0), cell(3, Number.NaN), cell(4, 7)]).map(run => run.d))
+      .toEqual(['M4 0 H10 H16', 'M28 0 H34 H40', 'M52 7 H58 H64'])
+  })
 
   test('splits gaps and leaves isolated and two-point observations intact', () => {
     expect(runs(null, null)).toEqual([])
     expect(runs(null, 0, null, null, 6, 10, null)).toEqual([
-      { start: 22, end: 22, y: 0, d: 'M22 0' },
-      { start: 58, end: 70, y: 6, d: 'M58 6 L70 10' },
+      { start: 16, end: 28, d: 'M16 0 H22 H28' },
+      { start: 52, end: 76, d: 'M52 6 H58 L70 10 H76' },
     ])
-    expect(runs(1, 2, null, 3, 4).map(run => run.d)).toEqual(['M1 1 L10 1 L22 2', 'M46 3 L58 4 H399'])
+    expect(runs(1, 2, null, 3, 4).map(run => run.d)).toEqual(['M4 1 H10 L22 2 H28', 'M40 3 H46 L58 4 H64'])
   })
 
   test('keeps peaks, plateaus and horizontal edge tangents at the original centers', () => {
-    expect(runs(19, 39, 19)[0].d).toBe('M1 19 L10 19 C14 19 18 39 22 39 C26 39 30 19 34 19 H399')
+    expect(runs(19, 39, 19)[0].d).toBe('M4 19 H10 C14 19 18 39 22 39 C26 39 30 19 34 19 H40')
     expect(runs(5, 0, 0, 5)[0].d).toContain('C26 0 30 0 34 0')
   })
 
   test('uses the harmonic slope inside a run and limited one-sided slopes next to gaps', () => {
     // Rises 3 and 6 give a tangent of 4, independent of the next run.
     const [curve, spike] = runs(null, 0, 3, 9, null, 1, 0, 9999, null)
-    const segments = curve.d.split(' C').slice(1).map(c => c.split(' ').map(Number))
+    const segments = curve.d.split(' H52')[0]!.split(' C').slice(1).map(c => c.split(' ').map(Number))
     expect(segments[0]).toEqual([26, 0.5, 30, 3 - 4 / 3, 34, 3])
+    expect(curve.d.endsWith(' H52')).toBe(true)
     expect(segments[1]).toEqual([38, 3 + 4 / 3, 42, 6.5, 46, 9])
-    expect(spike.d).toMatch(/^M70 1 C74 0 78 0 82 0 C86 0 /)
+    expect(spike.d).toMatch(/^M64 1 H70 C74 0 78 0 82 0 C86 0 /)
   })
 })
 

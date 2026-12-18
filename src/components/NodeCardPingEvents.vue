@@ -89,7 +89,7 @@ function describe(item: PingEvent) {
         <span class="moment"><i class="symbol" aria-hidden="true" />{{ item.period.label }}</span>
         <span class="truncate">{{ item.name }}</span>
         <span :data-tone="item.latencyTone">{{ item.mark === 'missing' ? missingLabel : item.latencyLabel }}</span>
-        <strong :data-tone="item.lossTone">{{ item.mark === 'missing' ? missingLabel : item.lossLabel }}</strong>
+        <strong :data-tone="item.lossTone" :data-ping-loss-ink="item.lossInk">{{ item.mark === 'missing' ? missingLabel : item.lossLabel }}</strong>
       </button>
     </div>
     <div v-else class="empty-log surface">

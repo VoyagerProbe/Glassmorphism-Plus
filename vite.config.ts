@@ -174,7 +174,7 @@ function komariThemeZip(): Plugin {
 }
 
 const version = getThemeVersion()
-const previousRelease = '3.1.0'
+const previousRelease = '3.1.1'
 if (version !== require('./package.json').version)
   throw new Error('package.json and komari-theme.json versions differ')
 

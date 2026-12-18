@@ -1,90 +1,76 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, useId } from 'vue'
 
 const props = defineProps<{
-  spans: { start: number, left: number, right: number, label: string }[]
+  spans: { start: number, left: number, right: number }[]
   pinnedRun?: number
 }>()
 
-// Cancel the plot's non-uniform viewBox stretch for this layer only. Measure
-// real SVG text (including after a font change), never the number of digits.
+// Cancel the non-uniform SVG projection so circles stay round at every density.
+const uid = useId()
 const layer = ref<SVGGElement>()
-const labels = ref<SVGTextElement[]>([])
 const width = ref(400)
 const height = ref(36)
-const lengths = shallowRef(new Map<string, number>())
-useResizeObserver(() => [layer.value?.ownerSVGElement?.parentElement, ...labels.value], (entries) => {
-  for (const { target, contentRect } of entries) {
-    if (target === layer.value?.ownerSVGElement?.parentElement && contentRect.width && contentRect.height) {
-      width.value = contentRect.width
-      height.value = contentRect.height
-    }
+useResizeObserver(() => layer.value?.ownerSVGElement?.parentElement, ([entry]) => {
+  if (entry?.contentRect.width && entry.contentRect.height) {
+    width.value = entry.contentRect.width
+    height.value = entry.contentRect.height
   }
-  lengths.value = new Map(labels.value.map(el => [el.textContent ?? '', el.getComputedTextLength()]))
 })
 
-const brackets = computed(() => {
-  const bottom = height.value - 5
-  let occupied = 0
-  return props.spans.map((span) => {
-    const left = span.left * width.value / 400
-    const right = span.right * width.value / 400
-    const size = right - left
-    // The tint stays on the exact half-open edges. Only the strokes have
-    // padding, in CSS pixels, including when the frame meets the plot edge.
-    const pinned = span.start === props.pinnedRun
-    const frameLeft = Math.max(0.65, left - 1.6)
-    const frameRight = Math.min(width.value - 0.65, right + 1.6)
-    const compact = size < 9
-    const stroke = compact ? Math.min(1.2, size * 0.22) : 1.65
-    const pad = compact ? Math.min(0.7, size * 0.1) : 1.35
-    const clearance = compact ? 0.95 + stroke / 2 : 2.2
-    const a = Math.max(left + pad, frameLeft + clearance)
-    const b = Math.min(right - pad, frameRight - clearance)
-    const lip = Math.min((b - a) * 0.24, 3)
-    const length = lengths.value.get(span.label) ?? 0
-    const half = length / 2 + 2 // Room for the text outline and edge rounding.
-    const inside = size > 32 && b - a >= 2 * half + stroke
-    const top = inside ? 5 : 14
-    const cap = pinned && !inside ? 16 : top
-    const x = Math.max(half, Math.min(width.value - half, (left + right) / 2))
-    const show = length > 0 && x - half >= occupied && x + half <= width.value
-    if (show)
-      occupied = x + half
-    return {
-      key: `${span.left}:${span.label}`,
-      left,
-      size,
-      top,
-      height: bottom - top,
-      frame: pinned ? { x: frameLeft, y: cap - 3, width: frameRight - frameLeft, height: bottom - cap + 6 } : null,
-      stroke,
-      d: compact
-        ? `M${a} ${cap}V${bottom} M${b} ${cap}V${bottom}`
-        : `M${a + lip} ${cap}H${a}V${bottom}h${lip} M${b - lip} ${cap}H${b}V${bottom}h-${lip}`,
-      label: span.label,
-      x,
-      y: inside ? height.value / 2 + 4 : 11,
-      show,
-    }
-  })
-})
+// A single compound path per span, with a local grid even for a single column.
+function dotGrid(width: number, height: number) {
+  const cols = Math.max(1, Math.floor(width / 5.6))
+  const rows = height > 18 ? 4 : 2
+  const dx = width / cols
+  const dy = height / rows
+  const r = Math.min(1.13, 0.245 * dx, 0.23 * dy)
+  const arc = `a${r} ${r} 0 1 0`
+  const circle = `${arc} ${2 * r} 0${arc} ${-2 * r} 0Z`
+  let d = ''
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++)
+      d += `M${(col + 0.5) * dx - r} ${(row + 0.5) * dy}${circle}`
+  }
+  return d
+}
+
+const inset = computed(() => height.value / 8)
+const blockHeight = computed(() => height.value * 0.75)
+const blocks = computed(() => props.spans.map((span) => {
+  const left = span.left * width.value / 400
+  const size = span.right * width.value / 400 - left
+  return {
+    start: span.start,
+    left,
+    size,
+    corner: Math.min(0.26 * size, 0.13 * blockHeight.value, 3.3),
+    dots: dotGrid(size, blockHeight.value),
+  }
+}))
 </script>
 
 <template>
-  <g ref="layer" :transform="`scale(${400 / width} ${43 / height})`" color="var(--outage)" pointer-events="none">
-    <g v-for="b in brackets" :key="b.key">
-      <rect v-if="b.frame" v-bind="b.frame" class="outage-outline" rx="2" stroke="var(--wave)" stroke-width="1.15" fill="none" />
-      <rect data-band="outage" :x="b.left" :y="b.top" :width="b.size" :height="b.height" fill="currentColor" fill-opacity=".07" />
-      <path :d="b.d" stroke="currentColor" fill="none" :stroke-width="b.stroke" stroke-linecap="round" stroke-linejoin="round" />
-      <text
-        ref="labels" :x="b.x" :y="b.y" :visibility="b.show ? 'visible' : 'hidden'"
-        text-anchor="middle" font-size="11" font-weight="700" fill="currentColor"
-        stroke="var(--panel)" stroke-width="2.5" paint-order="stroke fill"
-      >
-        {{ b.label }}
-      </text>
+  <g ref="layer" :transform="`scale(${400 / width} ${43 / height})`" pointer-events="none">
+    <defs>
+      <linearGradient :id="`${uid}-base`" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="var(--trend-dots)" stop-opacity=".10" />
+        <stop offset=".5" stop-color="var(--trend-dots)" stop-opacity=".14" />
+        <stop offset="1" stop-color="var(--trend-dots)" stop-opacity=".08" />
+      </linearGradient>
+    </defs>
+    <g v-for="b in blocks" :key="b.start" :transform="`translate(${b.left} 0)`">
+      <rect
+        data-band="outage" :y="inset" :width="b.size" :height="blockHeight"
+        :rx="b.corner" :fill="`url(#${uid}-base)`"
+      />
+      <path :transform="`translate(0 ${inset})`" :d="b.dots" fill="var(--trend-dots)" fill-opacity=".89" />
+      <rect
+        v-if="b.start === pinnedRun" class="outage-outline"
+        x="-1.2" :width="b.size + 2.4" y="0.65" :height="height - 1.3"
+        rx="2" stroke="var(--wave)" stroke-width="1.15" fill="none"
+      />
     </g>
   </g>
 </template>

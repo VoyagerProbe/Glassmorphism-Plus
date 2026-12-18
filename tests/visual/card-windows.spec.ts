@@ -77,9 +77,21 @@ for (const [mode, hoursList] of [['延迟趋势', [1, 2, 3, 4, 6]], ['事件表'
       await expect(lane.locator('.ping-plot g[data-mark]')).toHaveCount(columns)
       await expect(lane.locator('.ping-plot g[data-mark="outage"]')).toHaveCount(1)
       if (trend) {
-        const duration = plot.locator('[data-band="outage"] ~ text')
-        await expect(duration).toHaveText(`${step / 60000}m`)
-        await expect(duration).toBeVisible()
+        await expect(plot.locator('[data-band="outage"]')).toHaveCount(1)
+        await expect(plot.locator('svg text')).toHaveCount(0)
+        await expect(plot.locator('[data-band="outage"] + path')).toHaveCount(1)
+        await plot.press('Home')
+        await plot.press('ArrowRight')
+        await plot.press('ArrowRight')
+        await expect(lane.locator('.latency .metric-value')).toHaveText('不可达')
+        await plot.press('Enter')
+        await expectPinnedMinutes(lane, step / 60000)
+        await plot.press('Escape')
+        await expect(lane.locator('.latency .metric-value')).not.toHaveText(/\dm$/)
+        await expect(monitor.locator('.loss-recap, .recap-item')).toHaveCount(0)
+        for (const task of await monitor.locator('.lane').all()) {
+          expect(await task.evaluate(lane => getComputedStyle(lane).gridTemplateRows.split(' ').length)).toBe(2)
+        }
       }
       else {
         await expect(plot.locator('[data-band]')).toHaveCount(0)
@@ -388,8 +400,7 @@ test('trend groups all real minute readings and keeps the absolute selection acr
   const monitor = page.locator(card)
   const lane = monitor.locator('[data-task="202"]')
   const plot = lane.getByRole('slider')
-  const recap = lane.locator('button.recap-item').last()
-  await expect(recap).toContainText('16.7%')
+  await expect(plot.locator('g[data-mark="major"]')).toHaveCount(1)
   await plot.press('End')
   await expect(lane.locator('.number.latency .metric-value')).toHaveText('81 ms')
   await plot.press('ArrowLeft')
@@ -855,21 +866,19 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
     await expect(plot.locator('g[data-mark="outage"]')).toHaveCount(4)
     await expect(plot.locator('g[data-mark="missing"]')).toHaveCount(2)
     await expect(plot.locator('g[data-mark="major"]')).toHaveCount(8)
-    await expect(lane.locator('button.recap-item')).toHaveCount(2)
-    const diamond = 'rgb(255, 152, 0)'
+    await expect(monitor.locator('.loss-recap, .recap-item')).toHaveCount(0)
+    await expect(plot.locator('radialGradient, ellipse, [data-band="loss"], [id$="-glow"]')).toHaveCount(0)
     const ink = {
       loss: dark ? 'rgb(255, 145, 104)' : 'rgb(192, 65, 12)',
       outage: dark ? 'rgb(255, 77, 85)' : 'rgb(140, 9, 33)',
       missing: dark ? 'rgb(255, 144, 156)' : 'rgb(181, 41, 67)',
+      dots: dark ? 'rgb(185, 204, 217)' : 'rgb(65, 95, 121)',
+      area: dark ? 'rgb(87, 202, 255)' : 'rgb(40, 159, 206)',
     }
-    const alpha = { loss: 1, outage: 0.07, missing: 1 }
     const segments = [
       ['outage', 0, 1],
-      ['loss', 30, 32],
       ['outage', 32, 34],
-      ['loss', 34, 39],
       ['missing', 44, 46],
-      ['loss', 55, 56],
       ['outage', 71, 72],
     ] as const
     const patterns = await monitor.locator('.ping-plot pattern').evaluateAll(list => list.map(p => p.id))
@@ -883,44 +892,85 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
     await expect(pattern.locator('path')).toHaveCSS('stroke-opacity', '0.88')
     await expect(pattern.locator('path')).toHaveAttribute('stroke-width', '1.1')
     const reference = `#${await pattern.getAttribute('id')}`
-    const gradient = plot.locator('linearGradient[id$="-glow"]')
-    const beam = plot.locator('radialGradient')
-    const stops = (target: Locator) => target.locator('stop').evaluateAll(items => items.map((stop) => {
-      const css = getComputedStyle(stop)
-      return [Number(stop.getAttribute('offset')), Number(css.stopOpacity), css.stopColor]
-    }))
-    await expect.poll(() => stops(gradient)).toEqual([
-      [0, 0, ink.loss],
-      [0.25, 0.56, ink.loss],
-      [0.49, 0.42, ink.loss],
-      [0.82, 0.14, ink.loss],
-      [1, 0, ink.loss],
-    ])
-    expect(await stops(beam)).toEqual([
-      [0, 0.98, ink.loss],
-      [0.38, 0.68, ink.loss],
-      [0.74, 0.22, ink.loss],
-      [1, 0, ink.loss],
-    ])
-    const glowId = `#${await gradient.getAttribute('id')}`
-    const beamId = `#${await beam.getAttribute('id')}`
+    const paths = (kind: string) => plot.locator(`[data-stroke="${kind}"] .wave`)
+    const trace = (kind: string) => paths(kind).evaluateAll(list => list.map(el => el.getAttribute('d')))
+    const normal = await trace('normal')
+    expect(normal.length).toBe(3)
+    await expect(paths('normal').first()).not.toHaveCSS('stroke', 'rgb(255, 0, 0)')
+    const ranges = {
+      normal: [[0, 30], [32, 34], [39, 55], [56, 72]],
+      loss: [[30, 32], [34, 39]],
+      isolated: [[55, 56]],
+    }
+    for (const [kind, spans] of Object.entries(ranges)) {
+      const clip = plot.locator(`clipPath[id$="-${kind}"]`)
+      await expect(plot.locator(`[data-stroke="${kind}"]`)).toHaveAttribute('clip-path', `url(#${await clip.getAttribute('id')})`)
+      const limits = await clip.locator('rect').evaluateAll(rects => rects.map((r) => {
+        const x = Number(r.getAttribute('x'))
+        return [x, x + Number(r.getAttribute('width'))].map(v => Math.round(v * 72 / 400))
+      }))
+      expect(limits).toEqual(spans)
+      expect(await trace(kind)).toEqual(normal)
+      const stroke = paths(kind).first()
+      if (kind !== 'normal')
+        await expect(stroke).toHaveCSS('stroke', 'rgb(255, 0, 0)')
+      await expect(stroke).toHaveCSS('stroke-width', kind === 'isolated' ? '3px' : '1.55px')
+      await expect(stroke).toHaveAttribute('vector-effect', 'non-scaling-stroke')
+    }
     const ids = await monitor.locator('.ping-plot defs [id]').evaluateAll(items => items.map(el => el.id))
     expect(new Set(ids).size).toBe(ids.length)
-    const duration = plot.locator('[data-band="outage"] ~ text')
-    await expect(duration).toHaveText(['5m', '10m', '5m'])
-    const bracket = plot.locator('[data-band="outage"] + path')
-    await expect(bracket).toHaveCount(3)
-    await expect(lane.locator('button.recap-item .symbol')).toHaveCSS('background-color', diamond)
-    await expect(lane.locator('button.recap-item .recap-cross')).toHaveCSS('color', ink.outage)
+    const blocks = plot.locator('[data-band="outage"]')
+    await expect(blocks).toHaveCount(3)
+    await expect(plot.locator('svg text')).toHaveCount(0)
+    const base = plot.locator('linearGradient[id$="-base"]')
+    const fade = plot.locator('linearGradient[id$="-fade"]')
+    const stops = (ramp: Locator) => ramp.locator('stop').evaluateAll(list => list.map(el =>
+      [Number(el.getAttribute('offset')), Number(el.getAttribute('stop-opacity')), getComputedStyle(el).stopColor]))
+    expect(await stops(base)).toEqual([[0, 0.10, ink.dots], [0.5, 0.14, ink.dots], [1, 0.08, ink.dots]])
+    expect(await stops(fade)).toEqual([[0, 0.38, ink.area], [0.32, 0.27, ink.area], [0.74, 0.115, ink.area], [1, 0.012, ink.area]])
+    const area = plot.locator('svg > path[fill]')
+    await expect(area).toHaveCount(3)
+    for (const [i, [left, right]] of ([[1, 32], [34, 44], [46, 71]] as const).entries()) {
+      const x = 400 * left / 72
+      expect(normal[i]).toMatch(`M${x} `)
+      expect(normal[i]?.endsWith(` H${400 * right / 72}`)).toBe(true)
+      await expect(area.nth(i)).toHaveAttribute('fill', `url(#${await fade.getAttribute('id')})`)
+      await expect(area.nth(i)).toHaveAttribute('d', `${normal[i]} V${43 * 35.65 / 36} H${x} Z`)
+    }
+    const dots = plot.locator('[data-band="outage"] + path')
+    await expect(dots).toHaveCount(3)
+    const backing = `#${await base.getAttribute('id')}`
     await test.step(`resize to ${width}px and inspect every marked transition`, async () => {
       await page.setViewportSize({ width, height: 900 })
       await plot.scrollIntoViewIfNeeded()
-      await expect.poll(() => bracket.first().evaluate((path) => {
-        const size = path.previousElementSibling!.getBoundingClientRect().width
-        const pen = Number.parseFloat(getComputedStyle(path).strokeWidth)
-        const compact = !/h/i.test(path.getAttribute('d')!)
-        return compact === (size < 9) && Math.abs(pen - (compact ? Math.min(1.2, size * 0.22) : 1.65)) < 0.01
-      })).toBe(true)
+      await expect.poll(() => blocks.nth(1).evaluate(el =>
+        Math.abs(el.getBoundingClientRect().width * 36 - el.closest('svg')!.getBoundingClientRect().width))).toBeLessThan(0.01)
+      for (const dot of await dots.all()) {
+        await expect(dot).toHaveCSS('fill', ink.dots)
+        await expect(dot).toHaveCSS('stroke', 'none')
+        await expect(dot).toHaveCSS('fill-opacity', '0.89')
+        await expect(dot).toHaveCSS('pointer-events', 'none')
+        await expect.poll(() => dot.evaluate((el) => {
+          const bounds = el.previousElementSibling!.getBoundingClientRect()
+          const track = el.closest('svg')!.getBoundingClientRect()
+          const grid = el.getBoundingClientRect()
+          const cols = Math.max(1, Math.floor(bounds.width / 5.6))
+          const rows = bounds.height > 18 ? 4 : 2
+          const points = el.getAttribute('d')!.split('M').length - 1
+          const dx = bounds.width / cols
+          const dy = bounds.height / rows
+          const diameter = 2 * Math.min(1.13, 0.245 * dx, 0.23 * dy)
+          return Math.max(
+            Math.abs(points - cols * rows),
+            Math.abs(bounds.height - track.height * 0.75),
+            Math.abs(bounds.top - track.top - track.height / 8),
+            Math.abs(grid.width - bounds.width + dx - diameter),
+            Math.abs(grid.height - bounds.height + dy - diameter),
+            Math.abs(grid.left + grid.right - bounds.left - bounds.right),
+            Math.abs(grid.top + grid.bottom - bounds.top - bounds.bottom),
+          )
+        })).toBeLessThan(0.05)
+      }
       const paint = await plot.evaluate((el) => {
         const bounds = el.getBoundingClientRect()
         return Array.from(el.querySelectorAll('[data-band]'), (item) => {
@@ -942,34 +992,17 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
         expect(item).toMatchObject({ state, hit: 'none' })
         if (state === 'missing')
           expect(item.fill).toContain(reference)
-        else if (state === 'loss')
-          expect(item.fill).toContain(glowId)
         else
-          expect(item.fill).toBe(ink.outage)
-        expect(item.alpha).toBeCloseTo(alpha[state], 4)
+          expect(item.fill).toContain(backing)
+        expect(item.alpha).toBe(1)
         expect(item.left).toBeCloseTo(start, 2)
         expect(item.right).toBeCloseTo(end, 2)
       }
-      for (const [i, isolated] of [false, false, true].entries()) {
-        const light = plot.locator('[data-band="loss"]').nth(i)
-        const group = light.locator('..')
-        const halo = group.locator('ellipse')
-        await expect(group).toHaveCSS('opacity', isolated ? '1' : '0.79')
-        await expect(halo).toHaveCSS('opacity', isolated ? '0.98' : '0.74')
-        expect(await halo.getAttribute('fill')).toBe(`url(${beamId})`)
-        const clip = plot.locator('clipPath').nth(i)
-        expect(await group.getAttribute('clip-path')).toBe(`url(#${await clip.getAttribute('id')})`)
-        for (const attr of ['x', 'width'])
-          expect(await clip.locator('rect').getAttribute(attr)).toBe(await light.getAttribute(attr))
-        const span = Number(await light.getAttribute('width'))
-        expect(Number(await halo.getAttribute('rx'))).toBeCloseTo(span * 0.69, 4)
-      }
-      await expect.poll(() => duration.evaluateAll(items => items.every((el) => {
-        const plot = el.closest('svg')!.getBoundingClientRect()
-        const box = el.getBoundingClientRect()
-        return getComputedStyle(el).visibility === 'visible' && box.left >= plot.left && box.right <= plot.right
-      }))).toBe(true)
-      await expect(duration.nth(1)).toHaveAttribute('y', '11')
+      // Scroll and establish actionability through Playwright once. On
+      // touch, verify the same stable surface and hit point before each
+      // subsequent native tap, without re-scrolling an unchanged plot.
+      const surface = await plot.boundingBox()
+      expect(surface).not.toBeNull()
       for (const [slot, state, value] of [
         [0, 'outage', '不可达'],
         [30, 'loss', '50.0%'],
@@ -982,19 +1015,31 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
         [71, 'outage', '不可达'],
       ] as const) {
         const position = await plot.evaluate((el, i) => ({ x: (i + 0.5) * el.clientWidth / 72, y: el.clientHeight / 2 }), slot)
-        if (isMobile)
+        if (isMobile && slot !== 0) {
+          await expect(plot).toBeVisible()
+          await expect(plot).toBeEnabled()
+          const box = await plot.boundingBox()
+          expect(box).toEqual(surface)
+          const x = box!.x + position.x
+          const y = box!.y + position.y
+          expect(await plot.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y })).toBe(true)
+          await page.touchscreen.tap(x, y)
+        }
+        else if (isMobile) {
           await plot.tap({ position })
-        else
+        }
+        else {
           await plot.hover({ position })
+        }
         await expect(plot).toHaveAttribute('aria-valuenow', String(slot + 1))
         await expect(monitor.locator('.cursor')).toHaveCount(3)
         expect(await plot.getAttribute('aria-valuetext')).toContain(value)
         await expect(lane.locator('.loss .metric-value')).toHaveCSS('color', ink[state])
         if (slot === 32) {
           const [title] = await readings(lane.locator('.latency .metric-value'))
-          await expect(bracket.nth(1)).toHaveCSS('stroke', title!.color)
-          await expect(duration.nth(1)).toHaveCSS('fill', title!.color)
-          for (const record of await readings(bracket.or(duration)))
+          expect(title!.color).toBe(ink.outage)
+          expect(title!.text).toBe(isMobile ? '不可达 10m' : '不可达')
+          for (const record of await readings(blocks.or(dots)))
             expect(record.opacity).toBe(title!.opacity)
         }
         await expect(plot.locator('circle, .symbol, .trend-gap, .trend-outage, .bar-outage')).toHaveCount(0)
@@ -1071,7 +1116,9 @@ test('cold leading gap, independent failed probes and overlapping trend windows'
         return [x, x + Number(item.getAttribute('width'))].map(v => Math.round(v * count / 400))
       }), count)
       expect(gaps).toEqual(expected)
-      await expect(plot.locator('.wave')).toHaveCount(hours === 3 ? 2 : 3)
+      await expect(plot.locator('[data-stroke="normal"] .wave')).toHaveCount(hours === 3 ? 2 : 3)
+      if (id === 303)
+        await expect(plot.locator('[data-stroke="isolated"] .wave')).toHaveCount(hours === 3 ? 2 : 3)
     }
     const checks = fixture.timeline.slice(before).filter(item =>
       item.method === 'public:queryMetrics' && Date.parse(String(item.params.start)) === edge - 3600000)
@@ -1089,13 +1136,29 @@ test('cold leading gap, independent failed probes and overlapping trend windows'
       await first.press('Escape')
       const remote = page.locator(`[data-node-card-uuid="${peer}"] .ping-monitor [data-task="101"]`)
       await remote.scrollIntoViewIfNeeded()
-      await expect(remote.locator('[data-band="outage"] ~ text')).toHaveText(['51m', '15m'])
-      await expect(remote.locator('button.recap-item').last()).toContainText('33.3%')
-      await expect(remote.locator('button.recap-item').last()).toContainText('5 ms')
+      await expect(remote.locator('[data-band="outage"]')).toHaveCount(2)
+      const slider = remote.getByRole('slider')
+      await slider.press('Home')
+      await slider.press('Enter')
+      await expectPinnedMinutes(remote, 51)
+      await slider.press('End')
+      await slider.press('ArrowLeft')
+      await slider.press('ArrowLeft')
+      await expectPinnedMinutes(remote, 15)
+      await slider.press('ArrowRight')
+      await expect(remote.locator('.loss .metric-value')).toHaveText('33.3%')
+      await expect(remote.locator('.latency .metric-value')).toHaveText('5 ms')
+      await slider.press('Escape')
     }
     else {
-      await expect(monitor.locator('[data-task="303"] button.recap-item')).toContainText('09:40–09:45')
-      await expect(monitor.locator('[data-task="303"] button.recap-item')).toContainText('20.0%')
+      const lane = monitor.locator('[data-task="303"]')
+      const slider = lane.getByRole('slider')
+      await slider.press('End')
+      for (let i = 0; i < 12; i++)
+        await slider.press('ArrowLeft')
+      await expect(monitor.locator('.range')).toContainText('09:40–09:45')
+      await expect(lane.locator('.loss .metric-value')).toHaveText('20.0%')
+      await slider.press('Escape')
     }
   }
 })
@@ -1214,6 +1277,69 @@ for (const [hours, minutes, count] of [[1, 2, 30], [2, 2, 60], [3, 3, 60], [4, 4
   })
 }
 
+// A lane also contains a clock, waveform and info icon with fill="none".
+// Match only direct area children and validate every continuous run.
+async function expectTrendAreas(lane: Locator, count: number, spans: [number, number][]) {
+  const svg = lane.getByRole('slider').locator(':scope > svg')
+  await expect(svg).toHaveCount(1)
+  await expect(svg).toHaveAttribute('viewBox', '0 0 400 43')
+  const fade = svg.locator(':scope > defs > linearGradient[id$="-fade"]')
+  await expect(fade).toHaveCount(1)
+  const id = await fade.getAttribute('id')
+  expect(id).toBeTruthy()
+  expect(await fade.evaluate(el => document.getElementById(el.id) === el)).toBe(true)
+  await expect(fade.locator('stop')).toHaveCount(4)
+  const areas = svg.locator(':scope > path[fill]')
+  await expect(areas).toHaveCount(spans.length)
+  const strokes = svg.locator(':scope > g[data-stroke]')
+  if (!spans.length) {
+    await expect(svg.locator('.wave, text')).toHaveCount(0)
+    return areas
+  }
+  expect(await strokes.count()).toBeGreaterThan(0)
+  for (const layer of await strokes.all()) {
+    const paths = layer.locator('path.wave')
+    await expect(paths).toHaveCount(spans.length)
+    for (const [i, [start, end]] of spans.entries()) {
+      const d = await paths.nth(i).getAttribute('d')
+      const left = 400 * start / count
+      expect(d).toBeTruthy()
+      expect(d?.startsWith(`M${left} `)).toBe(true)
+      expect(d?.endsWith(` H${400 * end / count}`)).toBe(true)
+      await expect(areas.nth(i)).toHaveAttribute('fill', `url(#${id})`)
+      await expect(areas.nth(i)).toHaveAttribute('d', `${d} V${43 * 35.65 / 36} H${left} Z`)
+    }
+  }
+  return areas
+}
+
+async function expectPinnedMinutes(lane: Locator, minutes: number) {
+  const label = lane.locator('.latency .metric-value')
+  const plot = lane.getByRole('slider')
+  await expect(label).toHaveText(`不可达 ${minutes}m`)
+  await expect(label).toHaveCSS('white-space', 'nowrap')
+  await expect(label).toHaveCSS('text-shadow', 'none')
+  await expect(label).toHaveCSS('-webkit-text-stroke-width', '0px')
+  await expect(label).toHaveCSS('filter', 'none')
+  await expect(lane.locator('.loss .metric-value')).toHaveText('100%')
+  await expect(plot.locator('svg text')).toHaveCount(0)
+  expect(await plot.getAttribute('aria-valuetext')).toContain(`不可达 ${minutes}m`)
+  await expect.poll(() => label.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const row = el.closest('.lane')!
+    const bounds = row.getBoundingClientRect()
+    const loss = row.querySelector('.loss')!.getBoundingClientRect()
+    const percentage = row.querySelector('.loss .metric-value')!
+    const icon = row.querySelector('.latency svg')!.getBoundingClientRect()
+    const info = row.querySelector('.node-card-ping-info-trigger')!.getBoundingClientRect()
+    return getComputedStyle(el).color === getComputedStyle(percentage).color
+      && box.left >= bounds.left && icon.right <= box.left && box.right <= loss.left
+      && loss.right <= info.left && info.right <= bounds.right && el.scrollWidth <= el.clientWidth + 1
+      && Math.abs(box.top + box.bottom - loss.top - loss.bottom) < 2
+  })).toBe(true)
+  return expectOutagePin(plot)
+}
+
 async function expectOutagePin(plot: Locator) {
   const frame = plot.locator('.outage-outline')
   await expect(frame).toHaveCount(1)
@@ -1221,14 +1347,15 @@ async function expectOutagePin(plot: Locator) {
   await expect.poll(() => frame.evaluate((el) => {
     const bounds = el.closest('svg')!.getBoundingClientRect()
     const box = el.getBoundingClientRect()
-    const path = el.parentElement!.querySelector('path')!
-    const ink = path.getBoundingClientRect()
+    const block = el.parentElement!.querySelector('[data-band="outage"]')!
+    const ink = block.getBoundingClientRect()
+    const lane = el.closest('.lane')!.getBoundingClientRect()
     // Both elements are on the layer that cancels the SVG's X/Y scaling.
     const half = Number.parseFloat(getComputedStyle(el).strokeWidth) / 2
-    const pen = Number.parseFloat(getComputedStyle(path).strokeWidth) / 2
+    const pen = Number.parseFloat(getComputedStyle(block).strokeWidth) / 2
     return Math.min(
-      box.left - bounds.left - half,
-      bounds.right - box.right - half,
+      box.left - lane.left - half,
+      lane.right - box.right - half,
       box.top - bounds.top - half,
       bounds.bottom - box.bottom - half,
       ink.left - box.left - pen - half,
@@ -1262,14 +1389,14 @@ test('one outage outline spans the run on its own lane while the cursor stays on
   const monitor = page.locator(card)
   const lane = monitor.locator('[data-task="303"]')
   const plot = lane.getByRole('slider')
-  await expect(plot.locator('[data-band="outage"] ~ text')).toHaveText('10m')
-  const recap = monitor.locator('[data-task="101"] button.recap-item')
-  await expect(recap).toContainText('09:30–09:32')
-  await expect(recap.locator('.symbol')).toHaveCSS('background-color', 'rgb(255, 152, 0)')
-  await expect(recap.locator('strong')).toHaveText('50.0%')
+  await expect(plot.locator('[data-band="outage"] + path')).toHaveCount(1)
+  await expect(plot.locator('svg text')).toHaveCount(0)
+  const other = monitor.locator('[data-task="101"]')
+  await expect(other.locator('[data-stroke="isolated"] .wave')).toHaveCSS('stroke', 'rgb(255, 0, 0)')
   const position = await plot.evaluate(el => ({ x: el.clientWidth * 28.5 / 30, y: el.clientHeight / 2 }))
   if (!isMobile) {
     await plot.hover({ position })
+    await expect(lane.locator('.latency .metric-value')).toHaveText('不可达')
     await expect(monitor.locator('.outage-outline')).toHaveCount(0)
   }
   if (isMobile)
@@ -1282,10 +1409,14 @@ test('one outage outline spans the run on its own lane while the cursor stays on
   for (const index of [28, 27, 26, 25, 24]) {
     if (index !== 28)
       await plot.press('ArrowLeft')
+    if (index === 27) {
+      await expect(monitor.locator('.range')).toContainText('09:30–09:32')
+      await expect(other.locator('.loss .metric-value')).toHaveText('50.0%')
+    }
     await expect(plot).toHaveAttribute('aria-valuenow', String(index + 1))
     await expect(monitor.locator('[data-task="202"] .loss .metric-value')).toHaveText('无采样')
     await expect(monitor.locator('.cursor.pinned')).toHaveCount(3)
-    expect(await expectOutagePin(plot)).toEqual(box)
+    expect(await expectPinnedMinutes(lane, 10)).toEqual(box)
     const center = await plot.locator('.cursor').evaluate((el) => {
       const rect = el.getBoundingClientRect()
       const plot = el.parentElement!.getBoundingClientRect()
@@ -1296,13 +1427,13 @@ test('one outage outline spans the run on its own lane while the cursor stays on
   await plot.press('End')
   await expect(monitor.locator('.outage-outline')).toHaveCount(0)
   await expect(plot.locator('.cursor.pinned')).not.toHaveCSS('box-shadow', 'none')
-  await lane.locator('button.recap-item').last().click()
+  await plot.click({ position })
   await expectOutagePin(plot)
-  await lane.locator('button.recap-item').last().click()
+  await plot.click({ position })
   await expect(monitor.locator('.cursor.pinned, .outage-outline')).toHaveCount(0)
 })
 
-test('trend lighting follows measured loss, and outage labels fit the visible spans', async ({ page }) => {
+test('trend stroke clips follow measured loss and pinned outage durations fit narrow headers', async ({ page }) => {
   const until = end + 180000
   const metricSamples = samples(72, false, 300000, until).map((row, i) => {
     const slot = i % 72
@@ -1322,39 +1453,34 @@ test('trend lighting follows measured loss, and outage labels fit the visible sp
   })
   await page.goto('/')
   const monitor = page.locator(card)
-  const lights = monitor.locator('[data-task="101"] [data-band="loss"]')
-  await expect(lights).toHaveCount(2)
-  await expect(lights.first()).toHaveAttribute('x', '0')
-  expect(Number(await lights.last().getAttribute('x'))).toBeCloseTo(71 * 400 / 72, 4)
+  const clips = monitor.locator('[data-task="101"] clipPath[id$="-isolated"] rect')
+  await expect(clips).toHaveCount(2)
+  await expect(clips.first()).toHaveAttribute('x', '0')
+  expect(Number(await clips.last().getAttribute('x'))).toBeCloseTo(71 * 400 / 72, 4)
   const short = monitor.locator('[data-task="202"] [data-band="outage"]')
   const long = monitor.locator('[data-task="303"] [data-band="outage"]')
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 850 })
     await expect(short).toHaveCount(2)
-    await expect(short.first()).toHaveAttribute('y', '14')
-    await expect(monitor.locator('[data-task="202"] text:visible')).toHaveCount(1)
+    await expect(short.first()).toHaveCSS('fill-opacity', '1')
+    await expect(monitor.locator('.ping-plot svg text')).toHaveCount(0)
     await expect(long).toBeVisible()
-    await expect(monitor.locator('[data-task="303"] text:visible')).toHaveText('50m')
-    // The same label has a different advance across platform fonts. Check
-    // the usable space between the actual strokes, not just the tint width.
-    await expect.poll(() => long.evaluate((el) => {
-      const path = el.parentElement!.querySelector('path')!
-      const text = el.parentElement!.querySelector('text')!
-      const clearWidth = path.getBBox().width - Number.parseFloat(getComputedStyle(path).strokeWidth)
-      const fits = el.getBoundingClientRect().width > 32 && clearWidth >= text.getComputedTextLength() + 4
-      return el.getAttribute('y') === (fits ? '5' : '14')
-        && Number(text.getAttribute('y')) === (fits ? el.closest('svg')!.getBoundingClientRect().height / 2 + 4 : 11)
-    })).toBe(true)
-    const shortPlot = monitor.locator('[data-task="202"]').getByRole('slider')
+    const shortLane = monitor.locator('[data-task="202"]')
+    const longLane = monitor.locator('[data-task="303"]')
+    const shortPlot = shortLane.getByRole('slider')
     await shortPlot.press('Home')
     await shortPlot.press('ArrowRight')
     await shortPlot.press('Enter')
-    await expectOutagePin(shortPlot)
-    await expect(short.first().locator('..').locator('path')).not.toHaveAttribute('d', /h/i)
-    await monitor.locator('[data-task="303"] button.recap-item').last().click()
-    await expectOutagePin(monitor.locator('[data-task="303"]').getByRole('slider'))
-    await expect(long.locator('..').locator('path')).toHaveAttribute('d', /h/i)
-    await expect(long.locator('..').locator('path')).toHaveCSS('stroke-width', '1.65px')
+    await expectPinnedMinutes(shortLane, 5)
+    await expect(short.first().locator('..').locator('path')).toHaveCount(1)
+    await shortPlot.press('End')
+    await shortPlot.press('ArrowLeft')
+    await expect(longLane.locator('.latency .metric-value')).toHaveText('不可达')
+    await expect(monitor.locator('.outage-outline')).toHaveCount(0)
+    await longLane.getByRole('slider').press('Enter')
+    await expectPinnedMinutes(longLane, 50)
+    await expect(long.locator('..').locator('path')).toHaveCount(1)
+    await expect(long).toHaveCSS('stroke', 'none')
     await shortPlot.press('Escape')
   }
   await monitor.locator('[data-task="101"]').getByRole('slider').press('Home')
@@ -1362,7 +1488,7 @@ test('trend lighting follows measured loss, and outage labels fit the visible sp
   await expect(monitor.locator('[data-task="101"] .loss .metric-value')).toHaveText('2.5%')
 })
 
-test('dense trend backgrounds preserve separate times, line breaks and recap targets', async ({ page }) => {
+test('dense trend strokes preserve separate times, line breaks and per-cell targets', async ({ page }) => {
   const until = Date.parse('2026-07-25T07:20:00+08:00')
   // Thirteen pairs, one further pair and eight individual incidents.
   const dense = new Set([40, 42, 44, 46, 49, 50, 52, 60, 67, 69])
@@ -1395,19 +1521,23 @@ test('dense trend backgrounds preserve separate times, line breaks and recap tar
   const lane = monitor.locator('[data-task="202"]')
   const plot = lane.getByRole('slider')
   await expect(plot.locator('g[data-mark="major"]')).toHaveCount(36)
-  await expect(plot.locator('[data-band="loss"]')).toHaveCount(22)
-  const strong = plot.locator('g[opacity="1"] > [data-band="loss"]')
+  await expect(plot.locator('clipPath:is([id$="-isolated"], [id$="-loss"]) rect')).toHaveCount(22)
+  const strong = plot.locator('clipPath[id$="-isolated"] rect')
   await expect(strong).toHaveCount(1)
   expect(Number(await strong.getAttribute('x'))).toBeCloseTo(60 * 400 / 72, 4)
-  await expect(plot.locator('g[opacity="0.79"] > [data-band="loss"]')).toHaveCount(21)
+  await expect(plot.locator('clipPath[id$="-loss"] rect')).toHaveCount(21)
   await expect(lane.locator('.loss-count')).toContainText('36')
   const other = monitor.locator('[data-task="303"]')
   await expect(other.locator('[data-band="missing"]')).toHaveCount(1)
   await expect(other.locator('[data-band="waiting"]')).toHaveCount(1)
-  const line = other.locator('line.wave')
-  await expect(line).toHaveCount(1)
-  const length = await line.evaluate(el => Number(el.getAttribute('x2')) - Number(el.getAttribute('x1')))
-  expect(length).toBeCloseTo(400 / 72 * 0.72, 4)
+  const isolated = other.locator('[data-stroke="normal"] path.wave').nth(1)
+  const left = 400 * 17 / 72
+  const single = `M${left} 36 H${400 / 72 * 17.5} H100`
+  await expect(isolated).toHaveAttribute('d', single)
+  const areas = await expectTrendAreas(other, 72, [[0, 16], [17, 18], [20, 71]])
+  await expect(areas.nth(1)).toHaveAttribute('d', `${single} V${43 * 35.65 / 36} H${left} Z`)
+  const span = await isolated.evaluate(el => (el as SVGPathElement).getTotalLength())
+  expect(span).toBeCloseTo(400 / 72, 4)
 
   await plot.press('Home')
   await plot.press('Enter')
@@ -1434,12 +1564,15 @@ test('dense trend backgrounds preserve separate times, line breaks and recap tar
     }
   }
   await plot.press('Escape')
-  const recap = lane.locator('button.recap-item')
-  await recap.first().click()
+  const select = async (slot: number) => {
+    const position = await plot.evaluate((el, i) => ({ x: (i + 0.5) * el.clientWidth / 72, y: el.clientHeight / 2 }), slot)
+    await plot.click({ position })
+  }
+  await select(67)
   await expect(monitor.locator('.range')).toContainText('06:55–07:00')
-  await recap.last().click()
+  await select(69)
   await expect(monitor.locator('.range')).toContainText('07:05–07:10')
-  await recap.last().click()
+  await select(69)
   await expect(monitor.locator('.cursor.pinned')).toHaveCount(0)
 })
 
@@ -1490,15 +1623,22 @@ test('adjacent outage and gap match the event readings after a live theme switch
   expect(dark.gap[0]!.color).not.toBe(light.gap[0]!.color)
 
   await button('延迟趋势').click()
-  const recap = lane.locator('.recap-item[data-mark="outage"]')
+  await expect(lane.locator('.recap-item')).toHaveCount(0)
   const metrics = lane.locator('.number .metric-value')
   for (const expected of [dark, light]) {
     if (expected === light)
       await button('浅色模式').click()
-    await expect.poll(() => readings(recap.locator('strong, .recap-latency'))).toEqual([...expected.outage].reverse())
-    await recap.click()
+    await expect(plot.locator('[data-band="outage"]')).toHaveCount(1)
+    await plot.press('End')
+    for (let i = 0; i < 3; i++)
+      await plot.press('ArrowLeft')
+    await plot.press('Enter')
     await expect(plot).toHaveAttribute('aria-valuenow', '57')
-    await expect.poll(() => readings(metrics)).toEqual(expected.outage)
+    await expectPinnedMinutes(lane, 3)
+    await expect.poll(() => readings(metrics)).toEqual([
+      { ...expected.outage[0], text: '不可达 3m' },
+      expected.outage[1],
+    ])
     await plot.press('ArrowRight')
     await expect(plot).toHaveAttribute('aria-valuenow', '58')
     await expect.poll(() => readings(metrics)).toEqual(expected.gap)
@@ -1539,13 +1679,27 @@ for (const [dark, colorVisionFriendly] of [[false, false], [true, false], [false
     const lane = monitor.locator('[data-task="101"]')
     const plot = lane.getByRole('slider')
     const metric = lane.locator('.loss .metric-value')
-    const recap = (task: number) => monitor.locator(`[data-task="${task}"] .recap-item strong`)
+    const value = (task: number) => monitor.locator(`[data-task="${task}"] .loss .metric-value`)
     await expect.poll(() => readings(metric)).toEqual([minor])
-    await expect.poll(() => readings(recap(101))).toEqual([minor, high])
-    await expect.poll(() => readings(recap(202))).toEqual([{ ...minor, text: '<10%' }, { ...major, text: '10.0%' }])
-    await expect.poll(() => readings(recap(303))).toEqual([{ ...major, text: '15.4%' }, major])
-    await expect.poll(() => monitor.locator('button.recap-item .symbol').evaluateAll(items =>
-      items.map(item => getComputedStyle(item).backgroundColor))).toEqual(Array.from<string>({ length: 6 }).fill('rgb(255, 152, 0)'))
+    await expect(monitor.locator('.recap-item')).toHaveCount(0)
+    await plot.press('End')
+    for (const [slot, task, reading] of [
+      [59, 101, high],
+      [58, 303, major],
+      [57, 101, minor],
+      [56, 303, { ...major, text: '15.4%' }],
+      [55, 202, { ...minor, text: '10.0%' }],
+      [54, 202, { ...minor, text: '<10%' }],
+    ] as const) {
+      if (slot !== 59)
+        await plot.press('ArrowLeft')
+      await expect.poll(() => readings(value(task))).toEqual([reading])
+    }
+    await plot.press('Home')
+    await expect(metric).toHaveText('80.0%')
+    await expect(metric).toHaveCSS('color', dark ? 'rgb(255, 77, 85)' : 'rgb(140, 9, 33)')
+    await expect(lane.locator('.latency .metric-value')).toHaveText('24 ms')
+    await plot.press('Escape')
 
     const position = await plot.evaluate(el => ({ x: el.clientWidth * 59.5 / 60, y: el.clientHeight / 2 }))
     if (isMobile) {
@@ -1561,5 +1715,281 @@ for (const [dark, colorVisionFriendly] of [[false, false], [true, false], [false
     await expect.poll(() => readings(metric)).toEqual([high])
     await monitor.locator('.unlock').click()
     await expect.poll(() => readings(metric)).toEqual([minor])
+  })
+}
+
+for (const hours of [6, 10]) {
+  test(`event ${hours}h: weighted ink is independent of the worst symbol, pin and page`, async ({ page, isMobile }) => {
+    const count = hours * 20
+    const metricSamples = samples(count).map((row, index) => {
+      const offset = count - (index % count)
+      // The last column contains 1/16, 5/18 and 1/18. In the 10h view
+      // one whole failed cell out of ten gives exactly 10.0%, not 100%.
+      const probes = hours === 6 && row.taskId === 101 && offset === 1 ? 1 : 3
+      const failed = offset === 1 ? (hours === 10 || row.taskId !== 303 ? probes : 1) : hours === 6 && offset === 2 && row.taskId === 202 ? 2 : 0
+      const loss = failed / probes
+      const ms = row.taskId === 101 ? 182 : row.taskId === 202 ? 178 : 189
+      return { ...row, latency: ms * (1 - loss) - loss, loss, latencyCount: probes, lossCount: probes }
+    })
+    await installKomariFixture(page, {
+      ...bound,
+      dark: true,
+      nodeCardPingDisplayMode: '事件表',
+      nodeCardPingEventHours: hours,
+      nodeCardPingFixture: { thirdSharedTask: true, metricSamples },
+    })
+    await page.goto('/')
+    const monitor = page.locator(card)
+    const plot = monitor.getByRole('slider').first()
+    const metrics = monitor.locator('.loss .metric-value')
+    const yellow = 'rgb(255, 197, 101)'
+    const orange = 'rgb(255, 145, 104)'
+    const red = 'rgb(255, 77, 85)'
+    const ink = (text: string, color: string) => ({ text, color, fill: color, opacity: 1 })
+    const expected = hours === 6
+      ? [ink('6.3%', yellow), ink('27.8%', orange), ink('5.6%', yellow)]
+      : Array.from({ length: 3 }).fill(ink('10.0%', yellow))
+    const entries = monitor.locator('button.log-line')
+    await expect(entries).toHaveCount(3)
+    const initial = await readings(metrics)
+    const position = await plot.evaluate(el => ({ x: el.clientWidth * 19.5 / 20, y: el.clientHeight / 2 }))
+    if (isMobile) {
+      await plot.tap({ position })
+    }
+    else {
+      await plot.hover({ position })
+      await expect.poll(() => readings(metrics)).toEqual(expected)
+      await plot.click({ position })
+      await page.mouse.move(1, 1)
+    }
+    await expect(monitor.locator('.cursor.pinned')).toHaveCount(3)
+    await expect.poll(() => readings(metrics)).toEqual(expected)
+    await expect(monitor.locator('.latency .metric-value')).toHaveText(['182 ms', '178 ms', '189 ms'])
+    await expectLog(monitor, [true, true, true])
+    await expect.poll(() => readings(entries.first().locator('strong'))).toEqual([ink('100%', red)])
+    if (isMobile)
+      await entries.first().tap()
+    else
+      await entries.first().click()
+    await expect(monitor.locator('.latency .metric-value').first()).toHaveText('不可达')
+    await expect.poll(() => readings(metrics.first())).toEqual([ink('100%', red)])
+    await plot.press('End')
+    await expect.poll(() => readings(metrics)).toEqual(expected)
+    if (hours === 6) {
+      await monitor.getByRole('button', { name: '下一页' }).click()
+      await expectLog(monitor, [true])
+      await expect.poll(() => readings(entries.locator('strong'))).toEqual([ink('66.7%', orange)])
+    }
+    await plot.press('Escape')
+    await expect.poll(() => readings(metrics)).toEqual(initial)
+  })
+}
+
+test('a 70% reading still has latency, neighbouring 12m and 30m outages keep separate frames', async ({ page }) => {
+  const metricSamples = samples(60).map((row, i) => {
+    const slot = i % 60
+    const loss = row.taskId === 101 ? (slot < 4 || slot >= 50 ? 1 : 0) : row.taskId === 202 ? 0.7 : 0
+    return { ...row, latency: 20 * (1 - loss) - loss, latencyCount: 20, loss, lossCount: 20 }
+  })
+  await installKomariFixture(page, {
+    ...bound,
+    dark: false,
+    nodeCardPingDisplayMode: '延迟趋势',
+    nodeCardPingTrendHours: 3,
+    nodeCardPingFixture: { thirdSharedTask: true, metricSamples },
+  })
+  await page.goto('/')
+  const monitor = page.locator(card)
+  const plot = monitor.getByRole('slider').first()
+  const peerLine = monitor.locator('[data-task="202"]')
+  const source = monitor.locator('[data-task="101"]')
+  await expect(plot.locator('[data-band="outage"]')).toHaveCount(2)
+  await expect(plot.locator('svg text')).toHaveCount(0)
+  await expect(peerLine.locator('[data-band="outage"]')).toHaveCount(0)
+  await expect(peerLine.locator('[data-stroke="loss"] .wave')).toHaveCSS('stroke', 'rgb(255, 0, 0)')
+  await plot.press('Home')
+  await plot.press('Enter')
+  for (const key of ['Home', 'ArrowRight', 'End', 'ArrowLeft']) {
+    await plot.press(key)
+    await expectPinnedMinutes(source, key === 'Home' || key === 'ArrowRight' ? 12 : 30)
+    await expect(peerLine.locator('.latency .metric-value')).toHaveText('20 ms')
+    await expect(peerLine.locator('.loss .metric-value')).toHaveText('70.0%')
+    await expect(peerLine.locator('.loss .metric-value')).toHaveCSS('color', 'rgb(140, 9, 33)')
+    await expect(peerLine.locator('.outage-outline')).toHaveCount(0)
+  }
+})
+
+test('only the pin source owns the duration and outline at a shared time', async ({ page, isMobile }) => {
+  const metricSamples = samples(60).flatMap((row, i) => {
+    const slot = i % 60
+    if (row.taskId === 303 && slot >= 35 && slot < 40)
+      return []
+    const down = row.taskId === 202
+      || (row.taskId === 101 ? [0, 2, 4, 5, 6].includes(slot) : slot >= 31 && slot < 35)
+    const loss = down ? 1 : row.taskId === 101 && slot === 1 ? 0.5 : 0
+    return [{ ...row, latency: 20 * (1 - loss) - loss, loss, latencyCount: 2, lossCount: 2 }]
+  })
+  await installKomariFixture(page, {
+    ...bound,
+    nodeCardPingDisplayMode: '延迟趋势',
+    nodeCardPingTrendHours: 3,
+    nodeCardPingFixture: { thirdSharedTask: true, metricSamples },
+  })
+  await page.goto('/')
+  const monitor = page.locator(card)
+  const lane = (id: number) => monitor.locator(`[data-task="${id}"]`)
+  const first = lane(101)
+  const full = lane(202)
+  const last = lane(303)
+  const label = (row: Locator) => row.locator('.latency .metric-value')
+  const pick = async (row: Locator, i: number) => {
+    const plot = row.getByRole('slider')
+    const position = await plot.evaluate((el, i) => ({
+      x: (i + 0.5) * el.getBoundingClientRect().width / 60,
+      y: el.clientHeight / 2,
+    }), i)
+    if (isMobile)
+      await plot.tap({ position })
+    else
+      await plot.click({ position })
+    await expect(plot).toHaveAttribute('aria-valuenow', String(i + 1))
+    await expect(monitor.locator('.cursor.pinned')).toHaveCount(3)
+  }
+  await expect(label(full)).toHaveText('不可达')
+  await expect(full.locator('.loss .metric-value')).toHaveText('100%')
+  await expectTrendAreas(full, 60, [])
+  await expect(full.locator('[data-band="outage"] + path')).toHaveCount(1)
+  const areas = await expectTrendAreas(first, 60, [[1, 2], [3, 4], [7, 60]])
+  const red = first.getByRole('slider').locator('[data-stroke="loss"] .wave').nth(0)
+  const d = await red.getAttribute('d')
+  // Only 20 ms succeeds in this fixture: the minimum 20 ms axis is
+  // 10..30. Its midpoint lies between SVG y=7 and y=36, not CSS pixels.
+  const expectedY = 36 - (20 - 10) / 20 * (36 - 7)
+  expect(d).toBe(`M${400 / 60} ${expectedY} H10 H${800 / 60}`)
+  await expect(areas.nth(0)).toHaveAttribute('d', `${d} V${43 * 35.65 / 36} H${400 / 60} Z`)
+  await pick(first, 0)
+  await expectPinnedMinutes(first, 3)
+  let box: Awaited<ReturnType<typeof expectOutagePin>> = null
+  for (const slot of [4, 5, 6]) {
+    await pick(first, slot)
+    const current = await expectPinnedMinutes(first, 9)
+    if (box)
+      expect(current).toEqual(box)
+    box = current
+    await expect(monitor.locator('.outage-outline')).toHaveCount(1)
+    await expect(label(full)).toHaveText('不可达')
+    await expect(full.locator('.loss .metric-value')).toHaveText('100%')
+    const from = end - (60 - slot) * 180000
+    await expect(monitor.locator('.range')).toContainText(`${hhmm(from)}–${hhmm(from + 180000)}`)
+  }
+  await pick(full, 6)
+  await expectPinnedMinutes(full, 180)
+  await expect(label(first)).toHaveText('不可达')
+  await expect(first.locator('.outage-outline')).toHaveCount(0)
+  await pick(last, 34)
+  await expectPinnedMinutes(last, 12)
+  await expect(label(full)).toHaveText('不可达')
+  await pick(last, 35)
+  await expect(label(last)).toHaveText('无采样')
+  await expect(monitor.locator('.outage-outline')).toHaveCount(0)
+  await last.getByRole('slider').press('Escape')
+  await expect(monitor.locator('.cursor.pinned')).toHaveCount(0)
+  await expect(label(full)).toHaveText('不可达')
+})
+
+// Measure glyphs, not just flex boxes: an unclipped parent may still push
+// the last character of the legend behind the card's rounded edge.
+async function expectTrendHeader(monitor: Locator, pinned: boolean) {
+  const head = monitor.locator('.monitor-head')
+  const legend = head.locator('.monitor-legend > span')
+  await expect(legend.locator('.sr-only')).toHaveText(['延迟', '丢包'])
+  await expect(legend).toHaveText([pinned ? '延迟时段延迟' : '延迟平均延迟', '丢包丢包率'])
+  await expect(head.locator('.unlock')).toHaveCount(pinned ? 1 : 0)
+  await expect(head.locator('.cursor-label')).toHaveCount(pinned ? 1 : 0)
+  if (pinned)
+    await expect(head.locator('.cursor-label')).toHaveText('已固定')
+  await expect.poll(() => head.evaluate(async (header) => {
+    await document.fonts.ready
+    const issues: string[] = []
+    const frame = header.getBoundingClientRect()
+    const parts = Array.from(header.querySelectorAll('.range, .unlock, .monitor-legend > span'))
+    if (document.documentElement.scrollWidth > window.innerWidth)
+      issues.push('page')
+    for (const [index, part] of parts.entries()) {
+      const box = part.getBoundingClientRect()
+      if (!box.width || !box.height || box.left < frame.left - 0.1 || box.right > frame.right + 0.1)
+        issues.push(`item ${index} outside header`)
+      for (const other of parts.slice(0, index)) {
+        const b = other.getBoundingClientRect()
+        if (Math.min(b.right, box.right) > Math.max(b.left, box.left) && Math.min(b.bottom, box.bottom) > Math.max(b.top, box.top))
+          issues.push(`overlap ${index}`)
+      }
+      const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (!node.textContent?.trim() || node.parentElement?.closest('svg, .sr-only'))
+          continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const ink = range.getBoundingClientRect()
+        if (!ink.width || ink.left < frame.left - 0.1 || ink.right > frame.right + 0.1)
+          issues.push(`text ${node.textContent}`)
+        for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+          const css = getComputedStyle(parent)
+          const bounds = parent.getBoundingClientRect()
+          if (css.overflowX !== 'visible' && (ink.left < bounds.left || ink.right > bounds.right))
+            issues.push(`clipped ${node.textContent}`)
+        }
+      }
+    }
+    return issues
+  })).toEqual([])
+}
+
+const headerCases = [
+  ...[320, 360, 375, 390, 414, 1366].flatMap(width => [true, false].map(dark => ({
+    width,
+    dark,
+    size: 'large' as const,
+    triple: dark,
+  }))),
+  ...(['mini', 'compact', 'comfortable'] as const).map(size => ({ width: 320, dark: false, size, triple: true })),
+]
+for (const { width, dark, size, triple } of headerCases) {
+  test(`trend header: ${width} ${size} dark=${dark} triple=${triple}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 880 })
+    const metricSamples = samples(60).map((r, i) => {
+      const down = !triple || r.taskId === 202 || i % 60 < 3
+      return { ...r, latency: down ? -1 : 20, loss: down ? 1 : 0 }
+    })
+    await installKomariFixture(page, {
+      ...bound,
+      dark,
+      nodeCardSize: size,
+      nodeCardPingDisplayConfigV3: JSON.stringify({ schemaVersion: 3, global: { threeNetworkEnabled: triple, taskIds: [101, 202, 303] }, nodes: {} }),
+      nodeCardPingDisplayMode: '延迟趋势',
+      nodeCardPingTrendHours: 3,
+      nodeCardPingFixture: { thirdSharedTask: true, metricSamples },
+    })
+    await page.goto('/')
+    const monitor = page.locator(card)
+    const lanes = monitor.locator('.lane')
+    await expect(lanes).toHaveCount(triple ? 3 : 1)
+    const lane = lanes.first()
+    const plot = lane.getByRole('slider')
+    await expect(plot.locator('[data-band="outage"]')).toHaveCount(1)
+    await expectTrendHeader(monitor, false)
+    await plot.press('Home')
+    await plot.press('Enter')
+    await expectPinnedMinutes(lane, triple ? 9 : 180)
+    await expectTrendHeader(monitor, true)
+    if (size === 'large' && (width === 320 || width === 390)) {
+      await monitor.scrollIntoViewIfNeeded()
+      const rect = await monitor.boundingBox()
+      const clip = { x: 0, y: Math.max(0, rect!.y - 3), width, height: rect!.height + 6 }
+      await info.attach('pinned-header', { body: await page.screenshot({ clip, animations: 'disabled' }), contentType: 'image/png' })
+    }
+    await plot.press('Escape')
+    await expect(lane.locator('.outage-outline')).toHaveCount(0)
+    await expectTrendHeader(monitor, false)
   })
 }

@@ -11,6 +11,7 @@ import { usePingCardLabels, usePingDisplayClock } from '@/composables/useNodeCar
 import { usePingCursor } from '@/composables/usePingCursor'
 import { pingCardIcons } from '@/constants/pingCardIcons'
 import { useAppStore } from '@/stores/app'
+import { timelineBands } from '@/utils/nodeCardPingCurve'
 import { overview, projectPingLanes } from '@/utils/nodeCardPingModes'
 
 const props = defineProps<{
@@ -31,7 +32,11 @@ const timeline = computed(() => props.mode === 'timeline')
 const clock = usePingDisplayClock(() => appStore.nodeCardPingWindow)
 const model = computed<ReturnType<typeof projectPingLanes>>(previous =>
   projectPingLanes(props.lanes, appStore.nodeCardPingWindow, clock.value, props.online, previous?.rows, labels.value.missing))
-const identity = computed(() => JSON.stringify([props.nodeUuid, appStore.nodeCardPingWindow, appStore.publicSettings?.ping_record_preserve_time, props.lanes[0]?.eventSession, ...props.lanes.map(lane => lane.key)]))
+function lineSource(lane: PingLane) {
+  return JSON.stringify([props.nodeUuid, lane.key, lane.nodeUuid, lane.taskId, lane.createdAt])
+}
+
+const identity = computed(() => JSON.stringify([props.nodeUuid, appStore.nodeCardPingWindow, appStore.publicSettings?.ping_record_preserve_time, props.lanes[0]?.eventSession, ...props.lanes.map(lane => timeline.value ? lineSource(lane) : lane.key)]))
 const { index, detailIndex, cursor, pinned, clear, inspect, move, toggle } = usePingCursor(root, model, () => identity.value)
 const period = computed(() => index.value >= 0 ? cursor.value : null)
 
@@ -50,6 +55,38 @@ function reading(row: PingRow) {
   return cells.length ? overview(cells) : row.summary
 }
 
+// Build once per projection. Mouse moves only select a reading; the artwork
+// and pinned duration share the exact same half-open outage bands.
+const lines = computed(() => model.value.rows.map(row => ({
+  row,
+  source: timeline.value ? lineSource(row) : undefined,
+  bands: timeline.value ? timelineBands(row.buckets, row.sample === 'waiting') : undefined,
+})))
+
+const displayRows = computed(() => lines.value.map((line) => {
+  const { row, source, bands } = line
+  const value = reading(row)
+  const pin = pinned.value
+  const selected = row.buckets[index.value]
+  const primary = !!pin && pin.source === source
+  let outageStart: number | undefined
+  let duration = ''
+  if (primary && bands && selected?.mark === 'outage' && selected.period?.start === pin.start && selected.period.end === pin.end) {
+    for (const [start, band] of bands) {
+      if (band.state !== 'outage' || start > index.value || index.value >= band.end)
+        continue
+      outageStart = start
+      const first = row.buckets[start]!.period!
+      const last = row.buckets[band.end - 1]!.period!
+      const minutes = (last.end - first.start) / 60000
+      if (Number.isInteger(minutes) && minutes > 0)
+        duration = ` ${minutes}m`
+      break
+    }
+  }
+  return { ...line, value, primary, outageStart, duration }
+}))
+
 function showWaiting(row: PingRow) {
   return timeline.value && row.sample === 'waiting' && (!period.value || index.value === row.buckets.length - 1)
 }
@@ -65,7 +102,7 @@ function taskLabel(row: PingRow) {
   const healthy = row.healthy ? labels.value.healthy : ''
   if (showWaiting(row))
     return [row.name, labels.value.waiting, row.lossCount ? `${row.lossCount} 格丢包` : healthy, '打开完整 Ping 图表'].join('，')
-  if (timeline.value && !row.latest.length) {
+  if (timeline.value && !row.lossCount) {
     const state = row.current.currentUnreachable ? row.current.accessibleStatusText : row.state
     return [row.name, state, healthy, '打开完整 Ping 图表'].filter(Boolean).join('，')
   }
@@ -119,7 +156,7 @@ function taskLabel(row: PingRow) {
           <span>{{ period ? '时段延迟' : '平均延迟' }}</span><span>丢包率</span>
         </div>
         <div
-          v-for="row in model.rows"
+          v-for="{ row, value, source, bands, primary, outageStart, duration } in displayRows"
           :key="JSON.stringify([nodeUuid, row.key])"
           class="lane"
           :class="timeline ? 'surface' : 'columns'"
@@ -161,15 +198,16 @@ function taskLabel(row: PingRow) {
           <NodeCardPingPlot
             :row="row" :mode="mode" :ceiling="model.ceiling"
             :active="index" :detail="detailIndex" :pinned="!!pinned"
-            @inspect="inspect" @toggle="toggle" @move="move"
+            :bands="bands" :primary="primary" :pinned-run="outageStart" :duration="duration"
+            @inspect="inspect" @toggle="toggle($event, false, source)" @move="move($event, source)"
           />
           <span class="number latency">
             <PingMetricMarker v-if="timeline" metric="latency" summary />
-            <span class="metric-value" :data-tone="reading(row).latencyTone">{{ reading(row).latencyLabel }}</span>
+            <span class="metric-value" :data-tone="value.latencyTone">{{ value.latencyLabel }}{{ duration }}</span>
           </span>
-          <span class="number loss" :data-mark="reading(row).mark">
+          <span class="number loss">
             <PingMetricMarker v-if="timeline" metric="loss" summary />
-            <span class="metric-value" :data-tone="reading(row).lossTone">{{ reading(row).lossLabel }}</span>
+            <span class="metric-value" :data-tone="value.lossTone" :data-ping-loss-ink="value.lossInk">{{ value.lossLabel }}</span>
           </span>
           <NodeCardPingInfo
             v-if="timeline && row.taskId !== undefined"
@@ -177,38 +215,6 @@ function taskLabel(row: PingRow) {
             :current="row.current" :snapshot="row.snapshot" :hide-status="row.hideStatus"
             :gap-label="row.gapLabel" :average-unreachable="row.summary.mark === 'outage'"
           />
-          <div v-if="timeline" class="loss-recap">
-            <span v-if="!row.unavailable && row.healthy && !row.latest.length" class="recap-item" data-mark="ok" :title="labels.healthy">
-              <i class="symbol" aria-hidden="true" />
-              {{ labels.healthy }}
-            </span>
-            <button
-              v-for="item in row.latest"
-              :key="item.id"
-              class="recap-item"
-              type="button"
-              :data-mark="item.mark"
-              :title="`${item.period.full}，${item.detail}`"
-              :aria-label="`定位 ${row.name}，${item.period.full}，${item.detail}`"
-              :aria-pressed="!!pinned && index === item.index"
-              @pointerenter="$event.pointerType === 'mouse' && inspect(item.index)"
-              @pointerleave="inspect(-1)"
-              @focus="inspect(item.index)"
-              @blur="inspect(-1)"
-              @keydown.enter.stop
-              @keydown.space.stop
-              @click.stop="toggle(item.index)"
-            >
-              <Icon v-if="item.mark === 'outage'" :icon="pingCardIcons.barOutage" class="recap-cross" aria-hidden="true" />
-              <i v-else class="symbol" aria-hidden="true" />
-              <span class="recap-period">
-                <span v-for="(time, part) in item.period.label.split('–')" :key="part">{{ part ? '–' : '' }}{{ time }}</span>
-              </span>
-              <strong :data-tone="item.lossTone">{{ item.lossLabel }}</strong>
-              <span aria-hidden="true" class="recap-dot">·</span>
-              <span class="recap-latency" :data-tone="item.latencyTone">{{ item.latencyLabel }}</span>
-            </button>
-          </div>
         </div>
         <div :class="timeline ? 'time-footer' : 'columns'">
           <div class="ticks" :class="{ 'with-seconds': model.ticks[0]?.length === 8 }" :title="model.rangeTitle">

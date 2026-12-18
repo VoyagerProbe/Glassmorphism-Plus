@@ -40,18 +40,28 @@ export function describePingTask(snapshot?: NodeCardPingPairSnapshot) {
 
 export type PingTaskDescription = ReturnType<typeof describePingTask>
 
-export function formatPingLoss(percent: number | null): string {
-  if (percent === null || !Number.isFinite(percent) || percent < 0 || percent > 100)
-    return '—'
+// Only the two monitor views use this presentation. The input is already a
+// percentage. Use the same decimal rounding for both the digits and the ink.
+export function pingLossDisplay(percent: number | null | undefined): {
+  lossLabel: string
+  lossInk?: 'yellow' | 'orange' | 'red'
+} {
+  if (percent === null || percent === undefined || !Number.isFinite(percent) || percent < 0 || percent > 100)
+    return { lossLabel: '—' }
   if (percent === 100)
-    return '100%'
+    return { lossLabel: '100%', lossInk: 'red' }
   if (percent > 0 && percent < 0.1)
-    return '<0.1%'
+    return { lossLabel: '<0.1%', lossInk: 'yellow' }
   if (percent > 99.9)
-    return '>99.9%'
+    return { lossLabel: '>99.9%', lossInk: 'red' }
   if (percent < 10 && percent > 9.9)
-    return '<10%'
-  return `${percent.toFixed(1)}%`
+    return { lossLabel: '<10%', lossInk: 'yellow' }
+  const digits = percent.toFixed(1)
+  const shown = Number(digits)
+  return {
+    lossLabel: `${digits}%`,
+    lossInk: shown === 0 ? undefined : shown <= 10 ? 'yellow' : shown < 70 ? 'orange' : 'red',
+  }
 }
 
 export function formatClassicLoss(percent: number | null): string {

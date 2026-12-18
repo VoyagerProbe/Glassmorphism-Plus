@@ -4,6 +4,7 @@ import { combineTotals, probeTotals, readings, recordProbe } from '../../src/uti
 import { timelineBands } from '../../src/utils/nodeCardPingCurve'
 import { matchesPingEvent } from '../../src/utils/nodeCardPingModes'
 import { normalizePingMetricSamples } from '../../src/utils/pingMetricSamples'
+import { pingLossDisplay } from '../../src/utils/pingTaskSummary'
 import { cardWindow, createCardPingWindow, getPingTimeBucketIndex } from '../../src/utils/pingTime'
 
 test('native hours, refresh edges and equal-count modes', () => {
@@ -201,4 +202,34 @@ test('trend paint joins touching slots only; absence and partial readings are no
     expect(spans.size).toBe(1)
     expect(spans.get(0)?.end).toBe(72)
   }
+})
+
+test('loss ink follows the displayed decimal without classifying availability', () => {
+  for (const [value, lossLabel, lossInk] of [
+    [0, '0.0%', undefined],
+    [0.001, '<0.1%', 'yellow'],
+    [0.1, '0.1%', 'yellow'],
+    [3.9, '3.9%', 'yellow'],
+    [100 / 18, '5.6%', 'yellow'],
+    [100 / 16, '6.3%', 'yellow'],
+    [7.5, '7.5%', 'yellow'],
+    [9.9, '9.9%', 'yellow'],
+    [9.99, '<10%', 'yellow'],
+    [10, '10.0%', 'yellow'],
+    [10.049, '10.0%', 'yellow'],
+    [10.051, '10.1%', 'orange'],
+    [10.1, '10.1%', 'orange'],
+    [500 / 18, '27.8%', 'orange'],
+    [69.9, '69.9%', 'orange'],
+    [69.949, '69.9%', 'orange'],
+    [69.951, '70.0%', 'red'],
+    [70, '70.0%', 'red'],
+    [99.9, '99.9%', 'red'],
+    [99.99, '>99.9%', 'red'],
+    [100, '100%', 'red'],
+  ] as const) {
+    expect(pingLossDisplay(value)).toEqual({ lossLabel, lossInk })
+  }
+  for (const value of [null, undefined, -0.1, 101, Number.NaN, Infinity])
+    expect(pingLossDisplay(value)).toEqual({ lossLabel: '—' })
 })
