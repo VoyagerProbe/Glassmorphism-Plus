@@ -27,7 +27,8 @@
 
 | 项目               | 当前状态                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 当前 Plus 版本     | **v3.1.1（正式发布）**                                                                                                                                   |
+| 本轮发行基线       | **v3.1.1（正式发布）**                                                                                                                                   |
+| 开发状态           | v3.1.2 本地试装候选（未发布）。正式安装请继续使用下方的 v3.1.1 附件。 |
 | Latest             | [v3.1.1](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.1)                                                                         |
 | 上游同步基线       | [sanrokamlan Glassmorphism v3.3.7](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases/tag/v3.3.7)                                   |
 | 当前维护者         | [VoyagerProbe](https://github.com/VoyagerProbe)                                                                                                          |
