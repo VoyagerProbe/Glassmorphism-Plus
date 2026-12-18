@@ -2,7 +2,7 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
-## [3.1.2] （尚未发布）
+## [3.1.2] - 2026-12-19（正式发布）
 
 ### 调整
 
@@ -15,6 +15,10 @@
 - 保留有效时段内的蓝色渐变，包括紧邻缺口的半格和两个缺口之间的单格。
 - 修正事件表切换全窗、概览柱和具体时段时，丢包率文字颜色与当前读数不一致的问题。
 - 修复窄卡片固定时段后，延迟趋势顶部丢包率图例末尾显示不全的问题。
+
+[完整变更记录](https://github.com/VoyagerProbe/Glassmorphism-Plus/compare/v3.1.1...v3.1.2)
+
+[3.1.2]: https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2
 
 ## [3.1.1] - 2026-12-15（正式发布）
 
