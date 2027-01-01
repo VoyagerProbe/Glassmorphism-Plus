@@ -27,27 +27,25 @@
 
 | 项目               | 当前状态                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 本轮发行基线       | **v3.1.2（正式发布）**                                                                                                                                   |
-| 开发状态           | v3.1.3 本地试装候选（未发布）。正式安装请继续使用下方的 v3.1.2 附件。                                                                                    |
-| Latest             | [v3.1.2](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2)                                                                         |
+| 当前 Plus 版本     | **v3.1.3（正式发布）**                                                                                                                                   |
+| Latest             | [v3.1.3](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.3)                                                                         |
 | 上游同步基线       | [sanrokamlan Glassmorphism v3.3.7](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases/tag/v3.3.7)                                   |
 | 当前维护者         | [VoyagerProbe](https://github.com/VoyagerProbe)                                                                                                          |
 | 适用平台           | [Komari Monitor](https://github.com/komari-monitor/komari)                                                                                               |
 | 已验证 Komari 版本 | **1.6.0、1.5.1、1.5.0-fix1、1.5.0、1.4.3**（具体平台与验证范围见下文）                                                                                   |
 | 技术栈             | Vue 3、TypeScript、Vite 7、Tailwind CSS 4、Pinia、ECharts、Bun                                                                                           |
-| 源码发布           | GitHub `main` 与 [v3.1.2 Release](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2)                                                |
-| 客户安装包         | [Glassmorphism-Plus-release-3.1.2.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.2/Glassmorphism-Plus-release-3.1.2.zip) |
+| 源码发布           | GitHub `main` 与 [v3.1.3 Release](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.3)                                                |
+| 客户安装包         | [Glassmorphism-Plus-release-3.1.3.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.3/Glassmorphism-Plus-release-3.1.3.zip) |
 
 Glassmorphism Plus 是独立维护的 Glassmorphism 衍生主题。Plus 使用自己的版本体系，上游 v3.3.7 代表当前同步基线。同步来源、选择性合并和署名详见 [UPSTREAM.md](./UPSTREAM.md)。
 
-### ✨ 最新版本 · v3.1.2
+### ✨ 最新版本 · v3.1.3
 
-- **延迟趋势**　移除曲线下方的摘要行及占位。正常延迟用青蓝线，部分丢包用红色线段，两者下方都保留蓝色渐变。不可达用细点阵，无采样用斜纹。
-- **查看时长**　悬停查看单格。点击或轻触点阵固定时段，蓝框圈出连续不可达区间。所选线路的蓝色波形图标旁显示「不可达 9m」等读数。解除固定后隐藏时长。
-- **丢包率文字**　延迟趋势与事件表使用相同分级。0.0% 保持正常，0.1% 至 10.0% 为黄色，10.1% 至 69.9% 为橙色，70.0% 至 100% 为红色。
-- **事件表**　全窗、概览柱和明细分别按当前读数显示颜色。点击明细仍能定位到具体的 3 分钟。
+- **不可达圆点**　在深色模式下使用蜜橙色，在浅色模式下使用琥珀黄色。
+- **不可达区间**　不可达点阵与无采样斜纹的上下边缘对齐。每列保留五个等距圆点，选中不可达区间时，蓝色选框完整包住点阵。
+- **部分丢包**　红色线段与相邻的蓝色曲线保持相同粗细，单个时段的丢包也不再额外加粗。
 
-[查看完整更新内容 →](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2)
+[查看完整更新内容 →](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.3)
 
 ---
 
@@ -164,8 +162,8 @@ _实际可回看的历史范围取决于后端保留时间、返回精度和已�
 
 ### 重要说明
 
-- **[v3.1.2 正式版](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2)** 的唯一客户安装包是 [Glassmorphism-Plus-release-3.1.2.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.2/Glassmorphism-Plus-release-3.1.2.zip)。
-- 安装包于 2026-12-19（北京时间）发布，大小为 7,707,730 字节；SHA-256：`d04682d74ab05b5278063ceb6a7c6bc305eea9f8a83e1964cc26f3c74ddd4ef1`。
+- **[v3.1.3 正式版](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.3)** 的唯一客户安装包是 [Glassmorphism-Plus-release-3.1.3.zip](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/download/v3.1.3/Glassmorphism-Plus-release-3.1.3.zip)。
+- 安装包于 2027-01-01（北京时间）发布，大小为 7,706,885 字节。SHA-256 为 `b52cb3ad18b76a2218d66f3021b2a1dfce985bc26ab75f41f5abfe8d9e28b4d1`。
 - GitHub 自动生成的 **Source code (zip)** 是源码快照，**不是** Komari 可安装主题包。
 - Komari 的远程仓库导入流程应使用正式 Release 中的 installer asset；仍不要用 GitHub 自动生成的源码压缩包代替。
 
@@ -253,12 +251,21 @@ bun run build
 
 ## 📝 版本历史
 
-当前版本更新见上方「最新版本 · v3.1.2」。
+当前版本更新见上方「最新版本 · v3.1.3」。
 
 <details>
 <summary><strong>📚 查看历史版本更新</strong></summary>
 
 <br>
+
+### v3.1.2
+
+- **延迟趋势**　移除曲线下方的摘要行及占位。正常延迟用青蓝线，部分丢包用红色线段，两者下方都保留蓝色渐变。不可达用细点阵，无采样用斜纹。
+- **查看时长**　悬停查看单格。点击或轻触点阵固定时段，蓝框圈出连续不可达区间。所选线路的蓝色波形图标旁显示「不可达 9m」等读数。解除固定后隐藏时长。
+- **丢包率文字**　延迟趋势与事件表使用相同分级。0.0% 保持正常，0.1% 至 10.0% 为黄色，10.1% 至 69.9% 为橙色，70.0% 至 100% 为红色。
+- **事件表**　全窗、概览柱和明细分别按当前读数显示颜色。点击明细仍能定位到具体的 3 分钟。
+
+[查看完整更新内容 →](https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.2)
 
 ### v3.1.1
 

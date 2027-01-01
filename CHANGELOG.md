@@ -2,7 +2,7 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
-## [3.1.3] （尚未发布）
+## [3.1.3] - 2027-01-01（正式发布）
 
 ### 调整
 
@@ -12,6 +12,10 @@
 ### 修复
 
 - 固定不可达时段时，选框完整包住整段底色和圆点。
+
+[完整变更记录](https://github.com/VoyagerProbe/Glassmorphism-Plus/compare/v3.1.2...v3.1.3)
+
+[3.1.3]: https://github.com/VoyagerProbe/Glassmorphism-Plus/releases/tag/v3.1.3
 
 ## [3.1.2] - 2026-12-19（正式发布）
 
