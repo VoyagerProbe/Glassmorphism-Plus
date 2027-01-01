@@ -3,6 +3,7 @@ import type { NodeCardPingHistoryPoint } from '../../src/types/node-card-ping'
 import type { MetricQueryParams, MetricQueryResponse } from '../../src/utils/rpc'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { getQueryMetricsRequestKey } from '../../src/services/metrics.service'
 import { loadPingMetricCoverage } from '../../src/services/pingMetricCoverage.service'
@@ -17,6 +18,20 @@ import { mergePingMetricCoverageResponses } from '../../src/utils/pingMetricCove
 import { normalizePingMetricSamples } from '../../src/utils/pingMetricSamples'
 import { createPingTimeWindow, getPingTimeBucketIndex, parsePingTimestampMs } from '../../src/utils/pingTime'
 import { installKomariFixture, PRIMARY_NODE_UUID } from './fixtures/komari'
+
+// Keep the original animated transition in its own WebKit worker. Linux WPE
+// can stop delivering frames before input. Use the same Mesa limit as the
+// list transition regression, without changing the rest of this suite.
+const transitionTest = test.extend({
+  launchOptions: async ({ browserName, launchOptions }, use) => {
+    if (browserName !== 'webkit' || process.platform !== 'linux')
+      return use(launchOptions)
+    await use({
+      ...launchOptions,
+      env: { ...(launchOptions.env ?? process.env), LP_NUM_THREADS: '1' },
+    })
+  },
+})
 
 const STABLE_STYLE = `
   *, *::before, *::after {
@@ -2430,7 +2445,7 @@ test.describe('node-card per-node ping task bindings', () => {
     await expect(tooltip).toContainText('33.3%')
   })
 
-  test('keeps an exact selected-task snapshot visible throughout the home-to-detail leave transition', async ({ page }) => {
+  transitionTest('keeps an exact selected-task snapshot visible throughout the home-to-detail leave transition', async ({ page }) => {
     test.setTimeout(45_000)
     const selectedTaskQueries: Array<Record<string, unknown>> = []
     const pendingRpc = new Set<Request>()
@@ -4151,18 +4166,32 @@ test.describe('node-card per-node ping task bindings', () => {
     })
 
     await page.setViewportSize({ width: 1280, height: 720 })
-    await installKomariFixture(page, {
+    const fixture = await installKomariFixture(page, {
       nodeCardPingTaskBindings: primaryBinding(202),
       nodeCardPingFixture: { metric: 'valid' },
     })
     await openStablePage(page)
     await expectNodeCardPing(page, '200 ms', '25.0%')
-    await page.getByLabel('列表视图').click()
-    calls.length = 0
-    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await fixture.waitForPingRefreshSettled()
     const selectedQueryCount = () => calls.filter(call => call.method === 'public:queryMetrics'
       && (call.params.tags as Record<string, unknown> | undefined)?.task_id === '202').length
+
+    // Mounting the async list starts its own refresh. Observe and finish it
+    // before sending online so a mount request cannot pass as a recovery.
+    calls.length = 0
+    await page.getByLabel('列表视图').click()
+    const list = page.locator('button[data-ping-list-enabled="true"]')
+    await expect(list.first()).toBeVisible()
     await expect.poll(selectedQueryCount).toBe(1)
+    await fixture.waitForPingRefreshSettled()
+    await expect(list.locator('[aria-label="延迟 200 ms"]').first()).toBeAttached()
+    expect(selectedQueryCount()).toBe(1)
+
+    calls.length = 0
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(selectedQueryCount).toBe(1)
+    await fixture.waitForPingRefreshSettled()
+    expect(selectedQueryCount()).toBe(1)
 
     await page.goto(`/instance/${PRIMARY_NODE_UUID}`)
     await expect(page.getByText('硬件信息')).toBeVisible()
