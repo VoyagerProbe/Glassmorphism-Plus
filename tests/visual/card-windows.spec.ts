@@ -914,7 +914,7 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
       const stroke = paths(kind).first()
       if (kind !== 'normal')
         await expect(stroke).toHaveCSS('stroke', 'rgb(255, 0, 0)')
-      await expect(stroke).toHaveCSS('stroke-width', kind === 'isolated' ? '3px' : '1.55px')
+      await expect(stroke).toHaveCSS('stroke-width', '1.55px')
       await expect(stroke).toHaveAttribute('vector-effect', 'non-scaling-stroke')
     }
     const ids = await monitor.locator('.ping-plot defs [id]').evaluateAll(items => items.map(el => el.id))
@@ -946,24 +946,30 @@ for (const { dark, from, width } of [false, true].flatMap(dark => trendWidths.ma
       await expect.poll(() => blocks.nth(1).evaluate(el =>
         Math.abs(el.getBoundingClientRect().width * 36 - el.closest('svg')!.getBoundingClientRect().width))).toBeLessThan(0.01)
       for (const dot of await dots.all()) {
-        await expect(dot).toHaveCSS('fill', ink.dots)
+        await expect(dot).toHaveCSS('fill', dark ? 'rgb(255, 170, 54)' : 'rgb(181, 109, 0)')
         await expect(dot).toHaveCSS('stroke', 'none')
-        await expect(dot).toHaveCSS('fill-opacity', '0.89')
+        await expect(dot).toHaveCSS('fill-opacity', '1')
         await expect(dot).toHaveCSS('pointer-events', 'none')
         await expect.poll(() => dot.evaluate((el) => {
           const bounds = el.previousElementSibling!.getBoundingClientRect()
-          const track = el.closest('svg')!.getBoundingClientRect()
+          const host = el.closest('.ping-plot')!
+          const track = host.getBoundingClientRect()
+          const missing = host.querySelector('[data-band="missing"]')!.getBoundingClientRect()
           const grid = el.getBoundingClientRect()
           const cols = Math.max(1, Math.floor(bounds.width / 5.6))
-          const rows = bounds.height > 18 ? 4 : 2
+          const rows = 5
           const points = el.getAttribute('d')!.split('M').length - 1
           const dx = bounds.width / cols
           const dy = bounds.height / rows
-          const diameter = 2 * Math.min(1.13, 0.245 * dx, 0.23 * dy)
+          const original = track.height * 0.75
+          const originalStep = original / (original > 18 ? 4 : 2)
+          const diameter = 2 * Math.min(1.13, 0.245 * dx, 0.23 * originalStep, dy / 2)
           return Math.max(
             Math.abs(points - cols * rows),
-            Math.abs(bounds.height - track.height * 0.75),
-            Math.abs(bounds.top - track.top - track.height / 8),
+            Math.abs(missing.top - track.top - track.height * 2 / 43),
+            Math.abs(missing.bottom - track.top - track.height * 41 / 43),
+            Math.abs(bounds.top - missing.top),
+            Math.abs(bounds.bottom - missing.bottom),
             Math.abs(grid.width - bounds.width + dx - diameter),
             Math.abs(grid.height - bounds.height + dy - diameter),
             Math.abs(grid.left + grid.right - bounds.left - bounds.right),

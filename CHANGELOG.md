@@ -2,6 +2,17 @@
 
 本文件只记录 **Glassmorphism Plus** 自己的发行版本。原始 Glassmorphism 的版本历史请查看[上游仓库](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases)；Plus 的选择性同步记录见 [UPSTREAM.md](UPSTREAM.md)。
 
+## [3.1.3] （尚未发布）
+
+### 调整
+
+- 首页延迟趋势的不可达区间每列显示五个等距圆点，深色模式用蜜橙色，浅色模式用琥珀黄色。不可达点阵与无采样斜纹的上下边缘对齐。
+- 部分丢包的红色线段与相邻蓝线保持相同粗细。
+
+### 修复
+
+- 固定不可达时段时，选框完整包住整段底色和圆点。
+
 ## [3.1.2] - 2026-12-19（正式发布）
 
 ### 调整

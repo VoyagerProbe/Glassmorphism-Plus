@@ -43,6 +43,7 @@ const barWidth = computed(() => step.value * 0.74)
 const plotTop = 7
 const plotBottom = 43 - plotTop
 const areaBottom = 43 * 35.65 / 36
+const bandBounds = { y: 2, height: 39 } as const
 const columns = computed(() => {
   const buckets = props.row.buckets
   const scale = timeline.value ? timelineScale(buckets) : null
@@ -216,7 +217,7 @@ function select(event: MouseEvent) {
         <rect
           v-if="c.band?.state === 'waiting' || c.band?.state === 'missing'"
           :data-band="c.band.state" :class="{ 'whole-window': c.index === 0 && c.band.end === count }"
-          :x="edge(c.index)" :width="edge(c.band.end) - edge(c.index)" y="2" height="39" :rx="radius"
+          :x="edge(c.index)" :width="edge(c.band.end) - edge(c.index)" :y="bandBounds.y" :height="bandBounds.height" :rx="radius"
           :fill="c.band.state === 'missing' ? `url(#${uid}-gap)` : undefined"
         />
         <template v-else-if="!timeline">
@@ -248,9 +249,9 @@ function select(event: MouseEvent) {
         >
           <path v-for="run in runs" :key="run.start" :d="run.d" class="wave" vector-effect="non-scaling-stroke" />
         </g>
-        <NodeCardPingOutages v-if="outages.length" :spans="outages" :pinned-run="pinnedRun" />
       </template>
     </svg>
+    <NodeCardPingOutages v-if="timeline && outages.length" :spans="outages" :band="bandBounds" :pinned-run="pinnedRun" />
     <span
       v-if="active >= 0" aria-hidden="true" class="cursor"
       :class="{ pinned, 'linked': pinned && !primary, 'outage-guide': overOutage, 'over-outage': !timeline && columns[active]?.mark === 'outage' }"

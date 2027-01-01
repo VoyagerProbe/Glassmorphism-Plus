@@ -526,19 +526,18 @@
   --trend-wait: #8693a3;
   --trend-wait-alpha: 0.16;
   --trend-dots: #415f79;
+  --trend-outage-dot: #b56d00;
   --trend-area: #289fce;
 }
 .dark .ping-monitor .timeline {
   --trend-wait: #b0bccb;
   --trend-wait-alpha: 0.13;
   --trend-dots: #b9ccd9;
+  --trend-outage-dot: #ffaa36;
   --trend-area: #57caff;
 }
 .ping-monitor .timeline :is([data-stroke='loss'], [data-stroke='isolated']) .wave {
   stroke: #ff0000;
-}
-.ping-monitor .timeline [data-stroke='isolated'] .wave {
-  stroke-width: 3;
 }
 .ping-monitor .timeline [data-band='waiting'] {
   fill: var(--trend-wait);
